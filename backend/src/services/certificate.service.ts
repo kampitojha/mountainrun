@@ -90,6 +90,9 @@ export function buildCertificateEmailHtml(data: CertificateRenderData) {
   if (data.eventTitle.toLowerCase().includes("gandhi")) {
     return buildGandhiJayantiCertificateEmailHtml(data);
   }
+  if (data.eventTitle.toLowerCase().includes("navy")) {
+    return buildNavyDayCertificateEmailHtml(data);
+  }
 
   const DARK_GREEN = "#0d3829";
   const ACCENT_GREEN = "#134e3a";
@@ -899,6 +902,113 @@ export function buildUnityDayCertificateEmailHtml(data: CertificateRenderData) {
             </td>
           </tr>
 
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/** Dedicated Indian Navy Day Virtual Run 2026 Certificate email template */
+export function buildNavyDayCertificateEmailHtml(data: CertificateRenderData) {
+  const SAFFRON = "#FF9933";
+  const INDIAN_GREEN = "#138808";
+  const NAVY = "#071d3d";
+  const SKY_BG = "#e8f3fc";
+  const GOLD = "#c8961e";
+  const BRIGHT_GOLD = "#f0c450";
+
+  return `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Official Finisher Certificate — Indian Navy Day Virtual Run 2026</title>
+  <style type="text/css">
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800;900&family=Cinzel:wght@700;900&display=swap');
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 0; background-color: ${SKY_BG}; font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    table { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+    @media only screen and (max-width: 640px) {
+      .email-container { width: 100% !important; max-width: 100% !important; border-radius: 12px !important; }
+      .stat-cell { display: block !important; width: 100% !important; border-right: none !important; border-bottom: 1px solid #cbd5e1 !important; padding: 12px 8px !important; }
+      .stat-cell-last { border-bottom: none !important; }
+      .action-btn { display: block !important; width: 100% !important; text-align: center !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:${SKY_BG};">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${SKY_BG};padding:20px 8px;">
+    <tr>
+      <td align="center">
+        <table class="email-container" width="640" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;width:100%;background-color:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 18px 45px rgba(7,29,61,0.18);border:2px solid ${GOLD};">
+          <tr>
+            <td style="padding:0;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td width="33.3%" height="5" style="background:${SAFFRON};"></td>
+                  <td width="33.4%" height="5" style="background:#ffffff;"></td>
+                  <td width="33.3%" height="5" style="background:${INDIAN_GREEN};"></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:linear-gradient(135deg, ${NAVY} 0%, #0e356d 100%);padding:26px 24px;text-align:center;">
+              <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:0.22em;text-transform:uppercase;color:${BRIGHT_GOLD};">
+                ⚓ MOUNTAINRUN.IN &bull; MARITIME PRIDE
+              </p>
+              <h1 style="margin:8px 0 4px;font-family:'Cinzel',Georgia,serif;font-size:26px;font-weight:900;letter-spacing:0.06em;color:#ffffff;">
+                INDIAN NAVY DAY
+              </h1>
+              <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;color:#bae6fd;">
+                VIRTUAL RUN 2026 &bull; FINISHER CERTIFICATE
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 24px 20px;text-align:center;">
+              <p style="margin:0 0 6px;font-size:13px;color:#475569;font-weight:600;">
+                Congratulations,
+              </p>
+              <h2 style="margin:0 0 12px;font-size:26px;font-weight:900;color:${NAVY};">
+                ${escapeHtml(data.runnerName)}
+              </h2>
+              <p style="margin:0 auto 22px;max-width:480px;font-size:14px;line-height:1.6;color:#334155;">
+                Your GPS activity for the <strong>${escapeHtml(data.eventTitle)}</strong> has been verified! Your official Navy Day Finisher Certificate is ready to view and download in high resolution.
+              </p>
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fbff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;margin-bottom:24px;">
+                <tr>
+                  <td class="stat-cell" width="33.3%" style="padding:14px 10px;border-right:1px solid #cbd5e1;text-align:center;">
+                    <p style="margin:0;font-size:10px;font-weight:800;letter-spacing:0.12em;color:#64748b;text-transform:uppercase;">DISTANCE</p>
+                    <p style="margin:4px 0 0;font-size:16px;font-weight:900;color:${NAVY};">${escapeHtml(data.distance)}</p>
+                  </td>
+                  <td class="stat-cell" width="33.3%" style="padding:14px 10px;border-right:1px solid #cbd5e1;text-align:center;">
+                    <p style="margin:0;font-size:10px;font-weight:800;letter-spacing:0.12em;color:#64748b;text-transform:uppercase;">FINISH TIME</p>
+                    <p style="margin:4px 0 0;font-size:16px;font-weight:900;color:${NAVY};font-family:monospace;">${escapeHtml(data.finishTimeLabel)}</p>
+                  </td>
+                  <td class="stat-cell stat-cell-last" width="33.4%" style="padding:14px 10px;text-align:center;">
+                    <p style="margin:0;font-size:10px;font-weight:800;letter-spacing:0.12em;color:#64748b;text-transform:uppercase;">BIB NUMBER</p>
+                    <p style="margin:4px 0 0;font-size:14px;font-weight:900;color:${GOLD};font-family:monospace;">${escapeHtml(data.bibNumber)}</p>
+                  </td>
+                </tr>
+              </table>
+              <a class="action-btn" href="${escapeHtml(data.verifyUrl)}" target="_blank" style="display:inline-block;background:linear-gradient(90deg, ${GOLD} 0%, ${BRIGHT_GOLD} 100%);color:${NAVY};font-size:14px;font-weight:900;text-decoration:none;padding:14px 32px;border-radius:12px;letter-spacing:0.05em;text-transform:uppercase;">
+                ⚓ View &amp; Download Certificate
+              </a>
+              <p style="margin:16px 0 0;font-size:11px;font-family:monospace;color:#64748b;">
+                Certificate ID: <strong>${escapeHtml(data.certificateNumber)}</strong>
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:${NAVY};padding:16px 20px;text-align:center;">
+              <p style="margin:0;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:rgba(255,255,255,0.8);">
+                OFFICIAL VERIFIED CREDENTIAL &bull; MOUNTAINRUN.IN
+              </p>
+            </td>
+          </tr>
         </table>
       </td>
     </tr>

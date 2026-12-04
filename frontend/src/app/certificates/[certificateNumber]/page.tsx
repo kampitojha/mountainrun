@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import { PageShell } from "../../components/app-shell";
 import { getApiUrl, readApiError } from "../../../lib/api";
+import { NavyDayCertificateCanvas } from "../NavyDayCertificate";
 
 type CertificateData = {
   certificateNumber: string;
@@ -1175,6 +1176,8 @@ export default function CertificateVerifyPage() {
                     ? "NATIONAL FINISHER CREDENTIAL • RASHTRIYA EKTA DIWAS 2026"
                     : data?.event?.toLowerCase().includes("gandhi")
                     ? "NATIONAL FINISHER CREDENTIAL • GANDHI JAYANTI 2026"
+                    : data?.event?.toLowerCase().includes("navy")
+                    ? "NATIONAL FINISHER CREDENTIAL • INDIAN NAVY DAY 2026"
                     : "OFFICIAL VERIFIED FINISHER CREDENTIAL • MOUNTAIN RUN"}
                 </span>
               </div>
@@ -1297,6 +1300,14 @@ export default function CertificateVerifyPage() {
                     certRef={certRef}
                     onDownload={handleDownloadImage}
                     isDownloading={isDownloading}
+                    onShare={handleCopyShare}
+                    copied={copied}
+                  />
+                ) : data.event.toLowerCase().includes("navy") ? (
+                  <NavyDayCertificateCanvas
+                    data={data}
+                    viewMode={viewMode}
+                    certRef={certRef}
                     onShare={handleCopyShare}
                     copied={copied}
                   />
