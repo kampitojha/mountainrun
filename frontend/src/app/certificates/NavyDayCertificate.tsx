@@ -209,8 +209,9 @@ function drawNavalCrestCanvas(ctx: CanvasRenderingContext2D, cx: number, cy: num
 
 function drawWarshipCanvas(ctx: CanvasRenderingContext2D) {
   ctx.save();
-  // Positioned cleanly in bottom-left margin (x: 45..455, y: 820..1080)
-  ctx.translate(60, 915);
+  // Positioned cleanly in bottom-left margin (x: 32..428, y: 830..1030), well clear of QR at x=480
+  ctx.translate(32, 920);
+  ctx.scale(0.92, 0.92);
   const grad = ctx.createLinearGradient(0, -90, 0, 120);
   grad.addColorStop(0, "#1d4f8a");
   grad.addColorStop(1, "#08224a");
@@ -486,8 +487,8 @@ export async function generateNavyDayCertificatePng(data: NavyCertificateData): 
     // Sweeping Navy & Gold bottom wave
     ctx.fillStyle = "#0b356e";
     ctx.beginPath();
-    ctx.moveTo(0, 1180);
-    ctx.bezierCurveTo(480, 1290, 1320, 1265, W, 1085);
+    ctx.moveTo(0, 1170);
+    ctx.bezierCurveTo(480, 1245, 1320, 1225, W, 1085);
     ctx.lineTo(W, H);
     ctx.lineTo(0, H);
     ctx.closePath();
@@ -495,8 +496,8 @@ export async function generateNavyDayCertificatePng(data: NavyCertificateData): 
 
     ctx.fillStyle = "#071d3d";
     ctx.beginPath();
-    ctx.moveTo(0, 1230);
-    ctx.bezierCurveTo(560, 1325, 1420, 1280, W, 1145);
+    ctx.moveTo(0, 1210);
+    ctx.bezierCurveTo(560, 1265, 1420, 1245, W, 1130);
     ctx.lineTo(W, H);
     ctx.lineTo(0, H);
     ctx.closePath();
@@ -510,8 +511,8 @@ export async function generateNavyDayCertificatePng(data: NavyCertificateData): 
     ctx.strokeStyle = waveGold;
     ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.moveTo(0, 1178);
-    ctx.bezierCurveTo(480, 1288, 1320, 1263, W, 1083);
+    ctx.moveTo(0, 1168);
+    ctx.bezierCurveTo(480, 1243, 1320, 1223, W, 1083);
     ctx.stroke();
 
     // 4. Ornate Double Gold Border & Corner Brackets
@@ -1007,14 +1008,14 @@ export function NavyDayCertificateCanvas({
         {/* Left Side Naval Warship (subtle in portrait, crisp in landscape) */}
         <WarshipSvg
           className={`pointer-events-none absolute bottom-12 sm:bottom-14 left-1 z-0 transition-opacity ${
-            isPortrait ? "w-32 opacity-20" : "w-44 sm:w-64 opacity-85"
+            isPortrait ? "w-28 opacity-15" : "w-36 sm:w-44 opacity-85"
           }`}
         />
 
         {/* Right Side Helicopter & Saluting Sailors */}
         <HelicopterAndSailorsSvg
           className={`pointer-events-none absolute bottom-12 sm:bottom-14 right-1 z-0 transition-opacity ${
-            isPortrait ? "w-28 opacity-20" : "w-36 sm:w-56 opacity-90"
+            isPortrait ? "w-24 opacity-15" : "w-32 sm:w-44 opacity-90"
           }`}
         />
 
@@ -1154,7 +1155,7 @@ export function NavyDayCertificateCanvas({
 
           {/* Bottom Row: QR Code / Center Naval Seal / Director Signature */}
           <div
-            className={`mt-6 w-full max-w-xl grid items-end gap-4 ${
+            className={`mt-6 w-full max-w-md grid items-end gap-4 ${
               isPortrait ? "grid-cols-1 justify-items-center" : "grid-cols-3"
             }`}
           >
@@ -1195,9 +1196,9 @@ export function NavyDayCertificateCanvas({
 
         {/* Sweeping Bottom Navy & Gold Wave */}
         <svg className="pointer-events-none absolute bottom-0 left-0 w-full h-14 sm:h-20 z-10" viewBox="0 0 1200 120" preserveAspectRatio="none">
-          <path d="M0 40 Q360 110 1200 10 V120 H0 Z" fill="#0b356e" />
-          <path d="M0 64 Q420 120 1200 32 V120 H0 Z" fill="#071d3d" />
-          <path d="M0 40 Q360 110 1200 10" stroke="#e7be4c" strokeWidth="4" fill="none" />
+          <path d="M0 34 Q360 78 1200 12 V120 H0 Z" fill="#0b356e" />
+          <path d="M0 48 Q420 84 1200 26 V120 H0 Z" fill="#071d3d" />
+          <path d="M0 34 Q360 78 1200 12" stroke="#e7be4c" strokeWidth="4" fill="none" />
         </svg>
 
         {/* Bottom Footer Text inside Navy Wave */}
