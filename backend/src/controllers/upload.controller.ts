@@ -24,23 +24,30 @@ export async function uploadProofImage(request: AuthenticatedRequest, response: 
     throw new ApiError(400, "Provide a data URL or https image URL");
   }
 
-  // Prefer Cloudinary when configured (scalable CDN storage).
+  // Prefer Cloudinary when configured (scalable CDN storage), with inline fallback if Cloudinary fails.
   if (isCloudinaryConfigured()) {
-    const uploaded = await uploadImageToCloudinary(
-      payload.file,
-      payload.folder ?? "mountainrun/proofs",
-    );
-    response.status(201).json({
-      data: {
-        url: uploaded.secure_url,
-        provider: "cloudinary",
-        bytes: uploaded.bytes,
-      },
-    });
-    return;
+    try {
+      const uploaded = await uploadImageToCloudinary(
+        payload.file,
+        payload.folder ?? "mountainrun/proofs",
+      );
+      response.status(201).json({
+        data: {
+          url: uploaded.secure_url,
+          provider: "cloudinary",
+          bytes: uploaded.bytes,
+        },
+      });
+      return;
+    } catch (error) {
+      console.warn(
+        "[uploadProofImage] Cloudinary upload failed, falling back to inline storage:",
+        error instanceof Error ? error.message : error,
+      );
+    }
   }
 
-  // Dev fallback: accept remote https URLs as-is; accept data URLs for small demos.
+  // Fallback: accept remote https URLs as-is; accept compressed data URLs directly.
   if (payload.file.startsWith("https://")) {
     response.status(201).json({
       data: {
@@ -51,10 +58,10 @@ export async function uploadProofImage(request: AuthenticatedRequest, response: 
     return;
   }
 
-  if (payload.file.length > 900_000) {
+  if (payload.file.length > 6_000_000) {
     throw new ApiError(
-      503,
-      "Cloudinary is not configured. Set CLOUDINARY_* env vars for large proof image uploads, or paste a public image URL.",
+      413,
+      "Image is too large for inline fallback. Please use an image under 4 MB.",
     );
   }
 
@@ -62,7 +69,7 @@ export async function uploadProofImage(request: AuthenticatedRequest, response: 
     data: {
       url: payload.file,
       provider: "inline-data-url",
-      warning: "Stored as data URL (configure Cloudinary for production).",
+      warning: "Stored as inline data URL (Cloudinary unavailable).",
     },
   });
 }
