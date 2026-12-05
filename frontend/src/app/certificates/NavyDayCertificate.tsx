@@ -1,6 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
+/*
+ * Indian Navy Day Virtual Run 2026 — Finisher Certificate
+ *
+ * The whole certificate is ONE vector SVG drawn on a fixed design canvas
+ * (1600×1131 landscape / 1131×1600 portrait). The browser scales it to any
+ * width, so phones, tablets, desktops, print and the downloaded PNG all show
+ * exactly the same layout — nothing can wrap, overflow or overlap.
+ *
+ * Download = the same SVG serialised with its fonts embedded, rasterised to a
+ * 2× PNG (3200×2262). The QR code is generated locally (no network), so it
+ * can never go missing from the export.
+ */
+
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import qrcode from "qrcode-generator";
 
 export type NavyCertificateData = {
   certificateNumber: string;
@@ -16,852 +30,1071 @@ export type NavyCertificateData = {
   verified?: boolean;
 };
 
-function formatFinishTime(seconds: number | null | undefined) {
-  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return "—";
+/* ───────────────────────── constants ───────────────────────── */
+
+const SITE_ORIGIN = "https://mountainrun.in";
+const EVENT_PERIOD = "4 – 10 DEC 2026";
+
+const NAVY = "#0b2a5b";
+const NAVY_DEEP = "#061a3d";
+const INK = "#1b3358";
+const GOLD = "#c8961e";
+
+const FONT_FILES = {
+  anton: "/fonts/certificate/cert-anton.woff2",
+  sans: "/fonts/certificate/cert-sans.woff2",
+  script: "/fonts/certificate/cert-script.woff2",
+  signature: "/fonts/certificate/cert-signature.woff2",
+} as const;
+
+const F_TITLE = "'MRC Anton', 'Anton', 'Oswald', Impact, sans-serif";
+const F_SANS = "'MRC Sans', 'Montserrat', 'Segoe UI', Arial, sans-serif";
+const F_SCRIPT = "'MRC Script', 'Great Vibes', 'Segoe Script', cursive";
+const F_SIGN = "'MRC Signature', 'Alex Brush', 'Segoe Script', cursive";
+const F_NAME_FALLBACK =
+  "'MRC Sans', 'Noto Sans Devanagari', 'Nirmala UI', 'Noto Sans', 'Segoe UI', Arial, sans-serif";
+
+function fontFaceCss(src: Record<keyof typeof FONT_FILES, string>) {
+  return `
+@font-face{font-family:'MRC Anton';src:url('${src.anton}') format('woff2');font-weight:400;font-display:block}
+@font-face{font-family:'MRC Sans';src:url('${src.sans}') format('woff2');font-weight:100 900;font-display:block}
+@font-face{font-family:'MRC Script';src:url('${src.script}') format('woff2');font-weight:400;font-display:block}
+@font-face{font-family:'MRC Signature';src:url('${src.signature}') format('woff2');font-weight:400;font-display:block}`;
+}
+
+/* ───────────────────────── data helpers ───────────────────────── */
+
+function cleanText(v: string | null | undefined) {
+  return (v ?? "").replace(/[[\]{}<>]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function formatFinishTime(seconds: number | null | undefined): string | null {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
   const total = Math.round(seconds);
   const d = Math.floor(total / 86400);
-  const remDay = total % 86400;
-  const h = Math.floor(remDay / 3600);
-  const m = Math.floor((remDay % 3600) / 60);
-  const s = remDay % 60;
-  if (d > 0) {
-    return `${d}d ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const hms = [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
+  return d > 0 ? `${d}D ${hms}` : hms;
+}
+
+function formatDistance(raw: string | undefined) {
+  const clean = cleanText(raw).toUpperCase();
+  if (!clean) return "—";
+  const m = clean.match(/^(\d+(?:\.\d+)?)\s*(KM|K|KMS|MI|MILES?)?\b/);
+  if (m) {
+    const num = String(Number(m[1])); // "5.00" → "5", "10.50" → "10.5"
+    const unit = m[2] && m[2].startsWith("M") ? "MI" : "KM";
+    return `${num} ${unit}`;
   }
-  if (h > 0) {
-    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return clean.length > 12 ? `${clean.slice(0, 11)}…` : clean;
+}
+
+type Activity = "running" | "walking" | "cycling";
+function getActivity(activityType?: string | null, distance?: string): Activity {
+  const raw = `${activityType ?? ""} ${distance ?? ""}`.toLowerCase();
+  if (raw.includes("cycl") || raw.includes("ride") || raw.includes("bike")) return "cycling";
+  if (raw.includes("walk")) return "walking";
+  return "running";
+}
+
+const LATIN_ONLY = /^[\u0000-ɏḀ-ỿ‘-‟]*$/;
+
+function formatName(raw: string) {
+  let name = cleanText(raw);
+  if (!name) return { name: "Finisher", latin: true };
+  const latin = LATIN_ONLY.test(name);
+  // Script fonts look broken in ALL CAPS — normalise single-case names to Title Case.
+  if (latin && (name === name.toUpperCase() || name === name.toLowerCase())) {
+    name = name.toLowerCase().replace(/(^|[\s\-'.])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase());
   }
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return { name, latin };
 }
 
-function formatDistanceLabel(raw: string | undefined) {
-  const clean = (raw || "5 KM").toUpperCase().trim().replace(/[[\]]/g, "");
-  if (clean.endsWith("KM") || clean.endsWith("MILES") || clean.endsWith("MI")) return clean;
-  return `${clean} KM`;
+function formatIssued(iso: string | null) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
 }
 
-function getActivityLabel(activityType?: string | null, distance?: string) {
-  const raw = (activityType || "").toLowerCase();
-  const dist = (distance || "").toLowerCase();
-  if (raw.includes("cycl") || raw.includes("ride") || dist.includes("cycl")) return "CYCLING";
-  if (raw.includes("walk") || dist.includes("walk")) return "WALKING";
-  return "RUNNING";
+function truncate(s: string, n: number) {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
-/* ─────────────────────────── CANVAS 2D HIGH-RES DOWNLOAD RENDERER (2048 x 1366) ─────────────────────────── */
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
+/** Rough width of a string so text can be fitted before web fonts load (SSR). */
+function estimateWidth(text: string, size: number, em: number) {
+  return text.length * size * em;
 }
 
-function drawAshokaChakra(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, alpha = 0.25) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.strokeStyle = "#0a2a5e";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.18, 0, Math.PI * 2);
-  ctx.stroke();
-
-  for (let i = 0; i < 24; i++) {
-    const angle = (i * Math.PI * 2) / 24;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * radius * 0.18, cy + Math.sin(angle) * radius * 0.18);
-    ctx.lineTo(cx + Math.cos(angle) * radius * 0.96, cy + Math.sin(angle) * radius * 0.96);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawAnchor(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number, color: string) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 4;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-
-  // Ring
-  ctx.beginPath();
-  ctx.arc(0, -22, 6, 0, Math.PI * 2);
-  ctx.stroke();
-  // Vertical shank
-  ctx.beginPath();
-  ctx.moveTo(0, -16);
-  ctx.lineTo(0, 20);
-  ctx.stroke();
-  // Crossbar
-  ctx.beginPath();
-  ctx.moveTo(-12, -9);
-  ctx.lineTo(12, -9);
-  ctx.stroke();
-  // Fluke curve
-  ctx.beginPath();
-  ctx.arc(0, 4, 18, 0.15 * Math.PI, 0.85 * Math.PI);
-  ctx.stroke();
-  // Arrow tips
-  ctx.beginPath();
-  ctx.moveTo(-18, 10);
-  ctx.lineTo(-22, 18);
-  ctx.lineTo(-12, 16);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(18, 10);
-  ctx.lineTo(22, 18);
-  ctx.lineTo(12, 16);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function drawNavalCrestCanvas(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  // Outer soft glow
-  const glow = ctx.createRadialGradient(0, 0, 20, 0, 0, 125);
-  glow.addColorStop(0, "rgba(212, 160, 36, 0.28)");
-  glow.addColorStop(1, "rgba(212, 160, 36, 0)");
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, 125, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Laurel wreath leaves
-  ctx.fillStyle = "#c8961e";
-  for (let side of [-1, 1]) {
-    for (let i = 0; i < 8; i++) {
-      const angle = -0.3 + i * 0.25;
-      const r = 74;
-      const lx = side * Math.cos(angle) * r;
-      const ly = 14 - Math.sin(angle) * r * 0.85;
-      ctx.save();
-      ctx.translate(lx, ly);
-      ctx.rotate(side * (angle + 0.5));
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 14, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // Navy shield inside
-  ctx.fillStyle = "#071d3d";
-  ctx.strokeStyle = "#e7be4c";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(0, 0, 56, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Gold Anchor inside shield
-  drawAnchor(ctx, 0, 4, 1.35, "#f0c450");
-
-  // Crown / Emblem top bar
-  ctx.fillStyle = "#d4a024";
-  drawRoundedRect(ctx, -22, -78, 44, 18, 6);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(0, -82, 10, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Bottom ribbon
-  ctx.fillStyle = "#071d3d";
-  ctx.strokeStyle = "#e7be4c";
-  ctx.lineWidth = 3;
-  drawRoundedRect(ctx, -84, 58, 168, 32, 8);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = "#f5d77f";
-  ctx.font = "900 17px 'Montserrat', sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("INDIAN NAVY DAY", 0, 74);
-
-  ctx.restore();
-}
-
-function drawWarshipCanvas(ctx: CanvasRenderingContext2D) {
-  ctx.save();
-  // Positioned cleanly in bottom-left margin (x: 32..428, y: 830..1030), well clear of QR at x=480
-  ctx.translate(32, 920);
-  ctx.scale(0.92, 0.92);
-  const grad = ctx.createLinearGradient(0, -90, 0, 120);
-  grad.addColorStop(0, "#1d4f8a");
-  grad.addColorStop(1, "#08224a");
-  ctx.fillStyle = grad;
-
-  // Hull
-  ctx.beginPath();
-  ctx.moveTo(0, 70);
-  ctx.lineTo(395, 70);
-  ctx.lineTo(370, 118);
-  ctx.lineTo(25, 118);
-  ctx.closePath();
-  ctx.fill();
-
-  // Superstructure
-  ctx.beginPath();
-  ctx.moveTo(85, 70);
-  ctx.lineTo(105, 15);
-  ctx.lineTo(185, 15);
-  ctx.lineTo(195, -25);
-  ctx.lineTo(235, -25);
-  ctx.lineTo(250, 22);
-  ctx.lineTo(300, 22);
-  ctx.lineTo(320, 70);
-  ctx.closePath();
-  ctx.fill();
-
-  // Mast & Radar
-  ctx.strokeStyle = "#0f3769";
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(215, -25);
-  ctx.lineTo(215, -92);
-  ctx.moveTo(195, -62);
-  ctx.lineTo(235, -62);
-  ctx.moveTo(202, -44);
-  ctx.lineTo(228, -44);
-  ctx.stroke();
-
-  // Bow deck gun
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(340, 62);
-  ctx.lineTo(378, 46);
-  ctx.stroke();
-
-  // White bow wake foam
-  ctx.strokeStyle = "rgba(255,255,255,0.75)";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(355, 115);
-  ctx.quadraticCurveTo(405, 102, 430, 120);
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawHelicopterCanvas(ctx: CanvasRenderingContext2D, x: number, y: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = "#163b6b";
-
-  // Body
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 56, 20, -0.08, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tail boom
-  ctx.beginPath();
-  ctx.moveTo(45, -4);
-  ctx.lineTo(118, -14);
-  ctx.lineTo(126, -32);
-  ctx.lineTo(114, -32);
-  ctx.lineTo(106, -8);
-  ctx.lineTo(42, 6);
-  ctx.closePath();
-  ctx.fill();
-
-  // Cockpit glass
-  ctx.fillStyle = "#7dd3fc";
-  ctx.beginPath();
-  ctx.ellipse(-28, -2, 18, 9, -0.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Main rotor
-  ctx.strokeStyle = "#0a2549";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, -18);
-  ctx.lineTo(0, -28);
-  ctx.moveTo(-88, -28);
-  ctx.lineTo(88, -26);
-  ctx.stroke();
-
-  // Landing skids
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(-25, 18);
-  ctx.lineTo(-20, 28);
-  ctx.moveTo(22, 18);
-  ctx.lineTo(27, 28);
-  ctx.moveTo(-38, 28);
-  ctx.lineTo(40, 28);
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawSalutingSailorsCanvas(ctx: CanvasRenderingContext2D) {
-  ctx.save();
-  // Cleanly placed in right margin (x: 1620..1970, y: 830..1080)
-  ctx.translate(1640, 880);
-  const sailors = [
-    { x: 40, scale: 0.92, alpha: 0.45 },
-    { x: 135, scale: 1.0, alpha: 0.62 },
-    { x: 235, scale: 1.08, alpha: 0.8 },
-  ];
-
-  // Deck railing
-  ctx.strokeStyle = "rgba(10, 42, 94, 0.45)";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, 125);
-  ctx.lineTo(310, 125);
-  ctx.moveTo(0, 152);
-  ctx.lineTo(310, 152);
-  ctx.stroke();
-
-  for (const s of sailors) {
-    ctx.save();
-    ctx.translate(s.x, 0);
-    ctx.scale(s.scale, s.scale);
-    ctx.fillStyle = `rgba(11, 44, 92, ${s.alpha})`;
-
-    // Cap
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 18, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(-14, 2, 28, 6);
-
-    // Head
-    ctx.beginPath();
-    ctx.arc(0, 20, 13, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Torso
-    ctx.beginPath();
-    ctx.moveTo(-22, 38);
-    ctx.lineTo(22, 38);
-    ctx.lineTo(17, 135);
-    ctx.lineTo(-17, 135);
-    ctx.closePath();
-    ctx.fill();
-
-    // Saluting arm
-    ctx.strokeStyle = `rgba(11, 44, 92, ${s.alpha})`;
-    ctx.lineWidth = 10;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(18, 44);
-    ctx.lineTo(34, 30);
-    ctx.lineTo(14, 14);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
-export async function generateNavyDayCertificatePng(data: NavyCertificateData): Promise<string | null> {
-  try {
-    const W = 2048;
-    const H = 1366;
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-
-    if (typeof document !== "undefined" && document.fonts) {
-      try {
-        await Promise.all([
-          document.fonts.load("900 72px 'Cinzel'"),
-          document.fonts.load("92px 'Great Vibes'"),
-          document.fonts.load("bold 28px 'Montserrat'"),
-          document.fonts.load("600 24px 'Plus Jakarta Sans'"),
-        ]);
-        await document.fonts.ready;
-      } catch {
-        // fallback fonts
-      }
-    }
-
-    // 1. Sky-to-ocean atmospheric backdrop
-    const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#d5eafb");
-    bg.addColorStop(0.35, "#f5fafe");
-    bg.addColorStop(0.68, "#e6f2fc");
-    bg.addColorStop(1, "#beddf6");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // Soft radiant center halo for text legibility
-    const halo = ctx.createRadialGradient(W / 2, 580, 80, W / 2, 580, 760);
-    halo.addColorStop(0, "rgba(255, 255, 255, 0.92)");
-    halo.addColorStop(0.6, "rgba(255, 255, 255, 0.55)");
-    halo.addColorStop(1, "rgba(255, 255, 255, 0)");
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, W, H);
-
-    // Subtle compass rose watermark behind center
-    ctx.save();
-    ctx.globalAlpha = 0.045;
-    ctx.strokeStyle = "#071d3d";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(W / 2, 590, 310, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(W / 2, 590, 260, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // 2. Top-left Tricolor wave + Ashoka Chakra
-    ctx.save();
-    // Saffron
-    ctx.fillStyle = "#FF9933";
-    ctx.beginPath();
-    ctx.moveTo(28, 28);
-    ctx.lineTo(440, 28);
-    ctx.quadraticCurveTo(280, 130, 28, 220);
-    ctx.closePath();
-    ctx.fill();
-    // White
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.moveTo(28, 120);
-    ctx.quadraticCurveTo(230, 80, 440, 28);
-    ctx.lineTo(495, 28);
-    ctx.quadraticCurveTo(260, 175, 28, 290);
-    ctx.closePath();
-    ctx.fill();
-    // Green
-    ctx.fillStyle = "#138808";
-    ctx.beginPath();
-    ctx.moveTo(28, 220);
-    ctx.quadraticCurveTo(230, 145, 495, 28);
-    ctx.lineTo(540, 28);
-    ctx.quadraticCurveTo(285, 215, 28, 350);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    drawAshokaChakra(ctx, 310, 235, 110, 0.16);
-
-    // 3. Ocean wave layers at bottom (below y=1040)
-    // Back ocean mist wave
-    ctx.fillStyle = "rgba(22, 78, 135, 0.14)";
-    ctx.beginPath();
-    ctx.moveTo(0, 1060);
-    ctx.bezierCurveTo(520, 990, 1180, 1140, W, 1020);
-    ctx.lineTo(W, H);
-    ctx.lineTo(0, H);
-    ctx.closePath();
-    ctx.fill();
-
-    // Side Naval Artwork (strictly in left & right margins so center is 100% clear)
-    drawWarshipCanvas(ctx);
-    drawHelicopterCanvas(ctx, 1765, 595);
-    drawSalutingSailorsCanvas(ctx);
-
-    // Sweeping Navy & Gold bottom wave
-    ctx.fillStyle = "#0b356e";
-    ctx.beginPath();
-    ctx.moveTo(0, 1170);
-    ctx.bezierCurveTo(480, 1245, 1320, 1225, W, 1085);
-    ctx.lineTo(W, H);
-    ctx.lineTo(0, H);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "#071d3d";
-    ctx.beginPath();
-    ctx.moveTo(0, 1210);
-    ctx.bezierCurveTo(560, 1265, 1420, 1245, W, 1130);
-    ctx.lineTo(W, H);
-    ctx.lineTo(0, H);
-    ctx.closePath();
-    ctx.fill();
-
-    // Gold wave highlight
-    const waveGold = ctx.createLinearGradient(0, 1150, W, 1250);
-    waveGold.addColorStop(0, "#b8860b");
-    waveGold.addColorStop(0.5, "#f5d77f");
-    waveGold.addColorStop(1, "#b8860b");
-    ctx.strokeStyle = waveGold;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(0, 1168);
-    ctx.bezierCurveTo(480, 1243, 1320, 1223, W, 1083);
-    ctx.stroke();
-
-    // 4. Ornate Double Gold Border & Corner Brackets
-    ctx.strokeStyle = "#c8961e";
-    ctx.lineWidth = 10;
-    ctx.strokeRect(24, 24, W - 48, H - 48);
-    ctx.strokeStyle = "#e7be4c";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(38, 38, W - 76, H - 76);
-
-    // Corner filigree squares
-    const corners = [
-      [24, 24],
-      [W - 74, 24],
-      [24, H - 74],
-      [W - 74, H - 74],
-    ];
-    ctx.fillStyle = "#d4a024";
-    for (const [cx, cy] of corners) {
-      ctx.fillRect(cx, cy, 50, 8);
-      ctx.fillRect(cx, cy, 8, 50);
-    }
-
-    // 5. Top-Right Naval Crest
-    drawNavalCrestCanvas(ctx, 1785, 185);
-
-    // 6. Center Header: MountainRun.in + Tricolor bars
-    const centerX = W / 2;
-    // Mountain peaks
-    ctx.fillStyle = "#071d3d";
-    ctx.beginPath();
-    ctx.moveTo(centerX - 64, 130);
-    ctx.lineTo(centerX - 18, 72);
-    ctx.lineTo(centerX + 8, 105);
-    ctx.lineTo(centerX + 34, 78);
-    ctx.lineTo(centerX + 68, 130);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.moveTo(centerX - 18, 72);
-    ctx.lineTo(centerX - 30, 92);
-    ctx.lineTo(centerX - 16, 86);
-    ctx.lineTo(centerX - 6, 94);
-    ctx.closePath();
-    ctx.fill();
-
-    // Tricolor small flags flanking MountainRun.in
-    const drawMiniFlag = (fx: number, fy: number) => {
-      ctx.fillStyle = "#FF9933";
-      ctx.fillRect(fx, fy, 48, 7);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(fx, fy + 7, 48, 7);
-      ctx.fillStyle = "#138808";
-      ctx.fillRect(fx, fy + 14, 48, 7);
-    };
-    drawMiniFlag(centerX - 245, 146);
-    drawMiniFlag(centerX + 197, 146);
-
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "900 34px 'Montserrat', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("MountainRun.in", centerX, 157);
-
-    // 7. Main Title: INDIAN NAVY DAY
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "900 76px 'Cinzel', 'Montserrat', serif";
-    ctx.fillText("INDIAN NAVY DAY", centerX, 245);
-
-    // Navy Ribbon: VIRTUAL RUN 2026
-    ctx.fillStyle = "#071d3d";
-    ctx.beginPath();
-    ctx.moveTo(centerX - 270, 302);
-    ctx.lineTo(centerX + 270, 302);
-    ctx.lineTo(centerX + 250, 348);
-    ctx.lineTo(centerX - 250, 348);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = "#d4a024";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 28px 'Montserrat', sans-serif";
-    ctx.fillText("VIRTUAL RUN 2026", centerX, 326);
-
-    // Small Anchor below ribbon
-    drawAnchor(ctx, centerX, 386, 0.9, "#071d3d");
-
-    // 8. Gold Ribbon: FINISHER CERTIFICATE
-    const ribbonGrad = ctx.createLinearGradient(centerX - 310, 425, centerX + 310, 425);
-    ribbonGrad.addColorStop(0, "#b8860b");
-    ribbonGrad.addColorStop(0.25, "#f3cf65");
-    ribbonGrad.addColorStop(0.5, "#ffe58f");
-    ribbonGrad.addColorStop(0.75, "#f3cf65");
-    ribbonGrad.addColorStop(1, "#b8860b");
-    ctx.fillStyle = ribbonGrad;
-    drawRoundedRect(ctx, centerX - 310, 424, 620, 66, 8);
-    ctx.fill();
-    ctx.strokeStyle = "#8a6204";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "900 32px 'Montserrat', sans-serif";
-    ctx.fillText("FINISHER CERTIFICATE", centerX, 458);
-
-    // 9. "This is to certify that"
-    ctx.fillStyle = "#2b3e58";
-    ctx.font = "600 26px 'Plus Jakarta Sans', sans-serif";
-    ctx.fillText("This is to certify that", centerX, 535);
-
-    // 10. Participant Name (auto-scaled so it NEVER overlaps side art!)
-    let nameFontSize = 98;
-    const maxNameWidth = 920;
-    ctx.font = `${nameFontSize}px 'Great Vibes', 'Dancing Script', cursive`;
-    let nameWidth = ctx.measureText(data.runnerName).width;
-    if (nameWidth > maxNameWidth) {
-      nameFontSize = Math.max(46, Math.floor(nameFontSize * (maxNameWidth / nameWidth)));
-      ctx.font = `${nameFontSize}px 'Great Vibes', 'Dancing Script', cursive`;
-    }
-    ctx.fillStyle = "rgba(7, 29, 61, 0.14)";
-    ctx.fillText(data.runnerName, centerX + 2, 622);
-    ctx.fillStyle = "#071d3d";
-    ctx.fillText(data.runnerName, centerX, 620);
-
-    // Subtle gold underline under name
-    ctx.strokeStyle = "rgba(200, 150, 30, 0.55)";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(centerX - 320, 672);
-    ctx.lineTo(centerX + 320, 672);
-    ctx.stroke();
-
-    // 11. Completion line
-    ctx.fillStyle = "#1e293b";
-    ctx.font = "600 26px 'Plus Jakarta Sans', sans-serif";
-    ctx.fillText("has successfully completed the", centerX, 718);
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "900 32px 'Montserrat', sans-serif";
-    ctx.fillText("Indian Navy Day Virtual Run 2026", centerX, 762);
-
-    // 12. 3 Crisp Stat Cards (strictly centered in x: 524..1524, y: 815..935)
-    const cards = [
-      { label: "DISTANCE", value: formatDistanceLabel(data.distance), sub: getActivityLabel(data.activityType, data.distance) },
-      { label: "FINISH TIME", value: formatFinishTime(data.finishTimeSeconds), sub: "VERIFIED TIMING" },
-      { label: "EVENT PERIOD", value: "4 – 10 DEC 2026", sub: `BIB: ${data.bibNumber}` },
-    ];
-    const cardW = 308;
-    const cardGap = 28;
-    const startX = centerX - (cardW * 3 + cardGap * 2) / 2;
-    const cardY = 815;
-    const cardH = 122;
-
-    cards.forEach((c, idx) => {
-      const x = startX + idx * (cardW + cardGap);
-      ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-      ctx.strokeStyle = "#b8cce0";
-      ctx.lineWidth = 2.5;
-      drawRoundedRect(ctx, x, cardY, cardW, cardH, 16);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#64748b";
-      ctx.font = "800 17px 'Montserrat', sans-serif";
-      ctx.fillText(c.label, x + cardW / 2, cardY + 28);
-
-      ctx.fillStyle = "#071d3d";
-      ctx.font = "900 31px 'Montserrat', sans-serif";
-      ctx.fillText(c.value, x + cardW / 2, cardY + 66);
-
-      ctx.fillStyle = "#c8961e";
-      ctx.font = "800 14px 'Montserrat', sans-serif";
-      ctx.fillText(c.sub, x + cardW / 2, cardY + 100);
-    });
-
-    // 13. Bottom Center: Golden Laurel Seal
-    ctx.save();
-    ctx.translate(centerX, 1080);
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#d4a024";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(0, 0, 56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "900 13px 'Montserrat', sans-serif";
-    ctx.fillText("OFFICIAL", 0, -24);
-    drawAnchor(ctx, 0, 3, 0.72, "#c8961e");
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "900 12px 'Montserrat', sans-serif";
-    ctx.fillText("FINISHER", 0, 33);
-    ctx.restore();
-
-    // 14. Bottom Left: QR Code + Certificate ID (in white card above dark wave)
-    const cleanCertNumber = data.certificateNumber.replace(/[[\]]/g, "").trim();
-    const verifyUrl =
-      typeof window !== "undefined"
-        ? window.location.href
-        : `https://mountainrun.in/certificates/${cleanCertNumber}`;
-
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#c8961e";
-    ctx.lineWidth = 3;
-    drawRoundedRect(ctx, 480, 1000, 132, 132, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    const qrImg = new Image();
-    qrImg.crossOrigin = "anonymous";
-    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=0&color=071d3d&bgcolor=ffffff&data=${encodeURIComponent(verifyUrl)}`;
-    await new Promise<void>((resolve) => {
-      qrImg.onload = () => resolve();
-      qrImg.onerror = () => resolve();
-    });
-    if (qrImg.complete && qrImg.naturalWidth > 0) {
-      ctx.drawImage(qrImg, 492, 1012, 108, 108);
-    }
-
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "800 16px 'Montserrat', sans-serif";
-    ctx.fillText("VERIFY CERTIFICATE", 546, 1154);
-
-    // 15. Bottom Right: Event Director Signature
-    ctx.save();
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "700 44px 'Dancing Script', 'Great Vibes', cursive";
-    ctx.fillText("Mountain Run", 1470, 1055);
-    ctx.strokeStyle = "#c8961e";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(1355, 1085);
-    ctx.lineTo(1585, 1085);
-    ctx.stroke();
-    ctx.fillStyle = "#071d3d";
-    ctx.font = "800 18px 'Montserrat', sans-serif";
-    ctx.fillText("Event Director", 1470, 1110);
-    ctx.fillStyle = "#475569";
-    ctx.font = "700 15px 'Montserrat', sans-serif";
-    ctx.fillText("MountainRun.in", 1470, 1134);
-    ctx.restore();
-
-    // 16. Certificate ID & BIB cleanly inside bottom dark wave
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "700 20px 'Montserrat', sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText(`Certificate ID: ${cleanCertNumber}   •   BIB: ${data.bibNumber}`, 64, 1302);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#f5d77f";
-    ctx.fillText("VERIFIED BY MOUNTAINRUN.IN", W - 64, 1302);
-
-    return canvas.toDataURL("image/png", 0.98);
-  } catch (err) {
-    console.warn("Navy Day certificate canvas error:", err);
-    return null;
-  }
-}
-
-/* ─────────────────────────── INLINE SVG ARTWORK COMPONENTS ─────────────────────────── */
-
-function NavalCrestSvg() {
+/* ───────────────────────── layout ───────────────────────── */
+
+type Box = { x: number; w: number };
+type Layout = {
+  W: number;
+  H: number;
+  cx: number;
+  flag: { x: number; y: number; s: number };
+  badge: { x: number; y: number; s: number };
+  logoY: number;
+  brandY: number;
+  titleY: number;
+  titleLen: number;
+  ribbonY: number;
+  dividerY: number;
+  goldY: number;
+  certifyY: number;
+  nameY: number;
+  nameMaxW: number;
+  nameMaxSize: number;
+  lineY: number;
+  lineHalf: number;
+  completedY: number;
+  eventY: number;
+  boxesY: number;
+  boxes: [Box, Box, Box];
+  qr: { x: number; y: number; size: number };
+  emblem: { cx: number; cy: number };
+  sig: { cx: number; y: number };
+  sea: { y: number };
+  ship: { x: number; y: number; s: number };
+  heli: { x: number; y: number; s: number };
+  sailors: { x: number; y: number; s: number };
+  wave: string;
+  waveLine: string;
+  footerY: number;
+  footerPad: number;
+};
+
+const LANDSCAPE: Layout = {
+  W: 1600,
+  H: 1131,
+  cx: 800,
+  flag: { x: 0, y: 0, s: 1 },
+  badge: { x: 1318, y: 62, s: 1 },
+  logoY: 54,
+  brandY: 150,
+  titleY: 270,
+  titleLen: 720,
+  ribbonY: 292,
+  dividerY: 374,
+  goldY: 402,
+  certifyY: 512,
+  nameY: 618,
+  nameMaxW: 760,
+  nameMaxSize: 112,
+  lineY: 648,
+  lineHalf: 330,
+  completedY: 692,
+  eventY: 742,
+  boxesY: 772,
+  boxes: [
+    { x: 390, w: 240 },
+    { x: 640, w: 260 },
+    { x: 910, w: 300 },
+  ],
+  qr: { x: 470, y: 884, size: 104 },
+  emblem: { cx: 800, cy: 944 },
+  sig: { cx: 1110, y: 930 },
+  sea: { y: 0 },
+  ship: { x: 14, y: 560, s: 1 },
+  heli: { x: 1236, y: 372, s: 1 },
+  sailors: { x: 1262, y: 556, s: 1 },
+  wave: "M0,1010 C450,1090 1250,1085 1600,940 L1600,1131 L0,1131 Z",
+  waveLine: "M0,1010 C450,1090 1250,1085 1600,940",
+  footerY: 1082,
+  footerPad: 152,
+};
+
+const PORTRAIT: Layout = {
+  W: 1131,
+  H: 1600,
+  cx: 565.5,
+  flag: { x: 0, y: 0, s: 0.78 },
+  badge: { x: 930, y: 56, s: 0.78 },
+  logoY: 70,
+  brandY: 168,
+  titleY: 330,
+  titleLen: 700,
+  ribbonY: 352,
+  dividerY: 436,
+  goldY: 466,
+  certifyY: 606,
+  nameY: 730,
+  nameMaxW: 880,
+  nameMaxSize: 108,
+  lineY: 762,
+  lineHalf: 360,
+  completedY: 812,
+  eventY: 866,
+  boxesY: 908,
+  boxes: [
+    { x: 120, w: 270 },
+    { x: 400, w: 280 },
+    { x: 690, w: 320 },
+  ],
+  qr: { x: 150, y: 1046, size: 112 },
+  emblem: { cx: 565.5, cy: 1110 },
+  sig: { cx: 880, y: 1092 },
+  sea: { y: 520 },
+  ship: { x: 10, y: 1150, s: 0.66 },
+  heli: { x: 640, y: 1226, s: 0.6 },
+  sailors: { x: 880, y: 1176, s: 0.68 },
+  wave: "M0,1470 C330,1540 800,1540 1131,1420 L1131,1600 L0,1600 Z",
+  waveLine: "M0,1470 C330,1540 800,1540 1131,1420",
+  footerY: 1558,
+  footerPad: 140,
+};
+
+/* ───────────────────────── small art pieces ───────────────────────── */
+
+function AshokaChakra({ cx, cy, r, color = "#0a3a8c" }: { cx: number; cy: number; r: number; color?: string }) {
+  const spokes = Array.from({ length: 24 }, (_, i) => {
+    const a = (i * Math.PI * 2) / 24;
+    return (
+      <line
+        key={i}
+        x1={cx}
+        y1={cy}
+        x2={cx + Math.cos(a) * r}
+        y2={cy + Math.sin(a) * r}
+        stroke={color}
+        strokeWidth={r * 0.045}
+      />
+    );
+  });
   return (
-    <svg className="w-14 h-14 sm:w-24 sm:h-24 drop-shadow-md select-none" viewBox="0 0 140 140" fill="none">
-      <circle cx="70" cy="64" r="52" fill="#071d3d" fillOpacity="0.08" />
-      {/* Golden Laurel Wreath */}
-      <g fill="#c8961e">
-        <ellipse cx="26" cy="70" rx="9" ry="4" transform="rotate(-35 26 70)" />
-        <ellipse cx="24" cy="56" rx="9" ry="4" transform="rotate(-15 24 56)" />
-        <ellipse cx="29" cy="42" rx="9" ry="4" transform="rotate(10 29 42)" />
-        <ellipse cx="38" cy="30" rx="9" ry="4" transform="rotate(30 38 30)" />
-        <ellipse cx="114" cy="70" rx="9" ry="4" transform="rotate(35 114 70)" />
-        <ellipse cx="116" cy="56" rx="9" ry="4" transform="rotate(15 116 56)" />
-        <ellipse cx="111" cy="42" rx="9" ry="4" transform="rotate(-10 111 42)" />
-        <ellipse cx="102" cy="30" rx="9" ry="4" transform="rotate(-30 102 30)" />
+    <g>
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={r * 0.1} />
+      {spokes}
+      <circle cx={cx} cy={cy} r={r * 0.16} fill={color} />
+    </g>
+  );
+}
+
+function AnchorIcon({ x, y, s, color, width = 5 }: { x: number; y: number; s: number; color: string; width?: number }) {
+  // local box 60×72, origin top-left
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="30" cy="8" r="6" />
+      <line x1="30" y1="14" x2="30" y2="64" />
+      <line x1="16" y1="24" x2="44" y2="24" />
+      <path d="M7 44 Q10 64 30 64 Q50 64 53 44" />
+      <path d="M2 50 L7 42 L14 48" />
+      <path d="M58 50 L53 42 L46 48" />
+    </g>
+  );
+}
+
+function ActivityFigure({ activity, x, y, s, color }: { activity: Activity; x: number; y: number; s: number; color: string }) {
+  const common = { fill: "none", stroke: color, strokeWidth: 8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      {activity === "cycling" ? (
+        <>
+          <circle cx="58" cy="14" r="9" fill={color} />
+          <circle cx="22" cy="76" r="17" {...common} strokeWidth={6} />
+          <circle cx="80" cy="76" r="17" {...common} strokeWidth={6} />
+          <path d="M22 76 L44 50 L70 50 L80 76 M44 50 L54 76 L22 76 M68 42 L72 50" {...common} strokeWidth={5} />
+          <path d="M55 26 L42 46 L54 62 L52 76 M54 30 L68 42" {...common} />
+        </>
+      ) : activity === "walking" ? (
+        <>
+          <circle cx="50" cy="12" r="9" fill={color} />
+          <path d="M50 26 L48 56 M48 56 L60 72 L60 92 M48 56 L40 74 L32 90 M50 32 L62 46 L64 58 M50 32 L38 46 L36 58" {...common} />
+        </>
+      ) : (
+        <>
+          <circle cx="62" cy="12" r="9" fill={color} />
+          <path d="M58 26 L46 54 M46 54 L62 66 L58 90 M46 54 L34 72 L16 76 M56 32 L70 44 L82 38 M56 32 L42 38 L32 30" {...common} />
+        </>
+      )}
+    </g>
+  );
+}
+
+function StopwatchIcon({ x, y, s, color }: { x: number; y: number; s: number; color: string }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} fill="none" stroke={color} strokeWidth={6} strokeLinecap="round">
+      <circle cx="50" cy="56" r="36" />
+      <line x1="42" y1="10" x2="58" y2="10" />
+      <line x1="50" y1="10" x2="50" y2="20" />
+      <line x1="78" y1="26" x2="84" y2="20" />
+      <path d="M50 34 L50 56 L64 66" />
+    </g>
+  );
+}
+
+function CalendarIcon({ x, y, s, color }: { x: number; y: number; s: number; color: string }) {
+  const dots = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) dots.push(<rect key={`${r}-${c}`} x={24 + c * 15} y={46 + r * 13} width="8" height="7" rx="1.5" fill={color} />);
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <rect x="12" y="20" width="76" height="70" rx="8" fill="none" stroke={color} strokeWidth="6" />
+      <rect x="12" y="20" width="76" height="16" fill={color} />
+      <line x1="30" y1="10" x2="30" y2="26" stroke={color} strokeWidth="6" strokeLinecap="round" />
+      <line x1="70" y1="10" x2="70" y2="26" stroke={color} strokeWidth="6" strokeLinecap="round" />
+      {dots}
+    </g>
+  );
+}
+
+function BibIcon({ x, y, s, color }: { x: number; y: number; s: number; color: string }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <rect x="10" y="20" width="80" height="66" rx="8" fill="none" stroke={color} strokeWidth="6" />
+      <circle cx="22" cy="32" r="3.5" fill={color} />
+      <circle cx="78" cy="32" r="3.5" fill={color} />
+      <text x="50" y="76" textAnchor="middle" fontFamily={F_TITLE} fontSize="40" fill={color}>
+        #
+      </text>
+    </g>
+  );
+}
+
+function MountainMark({ cx, y, color }: { cx: number; y: number; color: string }) {
+  // brand mountain mark, local 48×48 scaled to ~150×60
+  return (
+    <g transform={`translate(${cx - 84} ${y}) scale(3.5 1.6)`}>
+      <path d="M6 38 L17 18 L25 31 L34 14 L42 38 Z" fill={color} />
+      <path d="M17 18 L13.5 24.5 L17 23 L20 25 Z M34 14 L30 21.5 L34 20 L37.5 22 Z" fill="#ffffff" />
+      <path d="M2 38 L46 38" stroke={color} strokeWidth="1.2" />
+    </g>
+  );
+}
+
+function FlagBars({ x, y }: { x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <rect width="56" height="9" fill="#FF9933" />
+      <rect y="9" width="56" height="9" fill="#ffffff" />
+      <rect y="18" width="56" height="9" fill="#138808" />
+      <circle cx="28" cy="13.5" r="3.4" fill="none" stroke="#0a3a8c" strokeWidth="1" />
+      <rect width="56" height="27" fill="none" stroke="#0b2a5b" strokeOpacity="0.18" />
+    </g>
+  );
+}
+
+/* ───────────────────────── scenery ───────────────────────── */
+
+function TricolourWave({ id, x, y, s }: { id: string; x: number; y: number; s: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} mask={`url(#${id}-flagfade)`}>
+      <path d="M0,0 H470 C420,70 260,140 0,190 Z" fill="#FF9933" />
+      <path d="M0,190 C260,140 420,70 470,0 H560 C480,120 300,260 0,330 Z" fill="#ffffff" />
+      <path d="M0,330 C300,260 480,120 560,0 H650 C540,170 330,380 0,470 Z" fill="#138808" />
+      {/* fabric folds */}
+      <path d="M0,0 H650 C540,170 330,380 0,470 Z" fill={`url(#${id}-folds)`} />
+      <AshokaChakra cx={338} cy={146} r={40} />
+    </g>
+  );
+}
+
+function NavyBadge({ id, x, y, s }: { id: string; x: number; y: number; s: number }) {
+  // Commemorative MountainRun badge (deliberately NOT an official naval crest/emblem).
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <defs>
+        <path id={`${id}-ringpath`} d="M110,110 m-82,0 a82,82 0 1,1 164,0 a82,82 0 1,1 -164,0" />
+      </defs>
+      <circle cx="110" cy="110" r="104" fill={`url(#${id}-gold)`} />
+      <circle cx="110" cy="110" r="96" fill={NAVY_DEEP} />
+      <circle cx="110" cy="110" r="96" fill="none" stroke="#f3d27a" strokeWidth="2" strokeDasharray="2 5" />
+      <text fontFamily={F_SANS} fontWeight={800} fontSize="15" fill="#f3d27a">
+        <textPath href={`#${id}-ringpath`} startOffset="0" textLength="500" lengthAdjust="spacing">
+          ★ MOUNTAINRUN.IN ★ VIRTUAL RUN 2026 ★ INDIAN NAVY DAY
+        </textPath>
+      </text>
+      <circle cx="110" cy="110" r="64" fill="#0f3b7a" stroke="#f3d27a" strokeWidth="2.5" />
+      <AnchorIcon x={74} y={70} s={1.2} color="#f6d77a" width={6} />
+      {/* ribbon */}
+      <path d="M8 200 L36 190 L36 236 L8 246 L20 223 Z" fill="#9c6b12" />
+      <path d="M212 200 L184 190 L184 236 L212 246 L200 223 Z" fill="#9c6b12" />
+      <path d="M30 186 Q110 172 190 186 L190 232 Q110 218 30 232 Z" fill={`url(#${id}-gold)`} stroke="#8a5a0b" strokeWidth="1.5" />
+      <text x="110" y="217" textAnchor="middle" fontFamily={F_TITLE} fontSize="27" letterSpacing="2" fill={NAVY_DEEP}>
+        NAVY DAY
+      </text>
+    </g>
+  );
+}
+
+function Warship({ id, x, y, s }: { id: string; x: number; y: number; s: number }) {
+  // local box ~540×320, waterline at y≈292
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      {/* mast + radar */}
+      <path d="M250 150 L256 34 L262 150 Z" fill="#4a6386" />
+      <line x1="226" y1="66" x2="286" y2="66" stroke="#4a6386" strokeWidth="4" />
+      <line x1="234" y1="92" x2="278" y2="92" stroke="#4a6386" strokeWidth="4" />
+      <circle cx="256" cy="46" r="13" fill="#dfe8f2" stroke="#4a6386" strokeWidth="3" />
+      <rect x="236" y="104" width="40" height="8" rx="2" fill="#2f4767" />
+      {/* tricolour pennant */}
+      <path d="M256 34 L256 12" stroke="#4a6386" strokeWidth="2.5" />
+      <rect x="256" y="12" width="26" height="5" fill="#FF9933" />
+      <rect x="256" y="17" width="26" height="5" fill="#ffffff" />
+      <rect x="256" y="22" width="26" height="5" fill="#138808" />
+      {/* superstructure */}
+      <path d="M196 150 L320 150 L330 190 L186 190 Z" fill={`url(#${id}-steel)`} />
+      <rect x="208" y="160" width="100" height="10" rx="2" fill="#0b1f3d" />
+      <path d="M120 190 L360 190 L372 236 L108 236 Z" fill={`url(#${id}-steel)`} />
+      <path d="M330 164 L370 164 L378 236 L326 236 Z" fill="#5a7396" />
+      <rect x="332" y="156" width="40" height="10" rx="2" fill="#2f4767" />
+      {Array.from({ length: 9 }, (_, i) => (
+        <rect key={i} x={130 + i * 24} y="206" width="12" height="8" rx="1.5" fill="#0b1f3d" opacity="0.85" />
+      ))}
+      {/* gun */}
+      <path d="M410 228 Q424 210 444 214 L450 232 Z" fill="#4a6386" />
+      <line x1="440" y1="218" x2="490" y2="204" stroke="#3a5274" strokeWidth="5" strokeLinecap="round" />
+      {/* stern deck + helipad */}
+      <rect x="40" y="226" width="68" height="10" fill="#4a6386" />
+      {/* hull */}
+      <path d="M22 236 L478 236 L528 212 L500 264 Q488 292 460 294 L66 294 Q38 292 28 268 Z" fill={`url(#${id}-hull)`} />
+      <path d="M30 252 L508 246" stroke="#a9bdd6" strokeWidth="2" opacity="0.7" />
+      <text x="456" y="278" fontFamily={F_TITLE} fontSize="26" fill="#ffffff" opacity="0.9">
+        26
+      </text>
+      {/* bow spray */}
+      <path d="M500 270 Q536 262 560 282 Q530 280 512 292 Z" fill="#ffffff" opacity="0.85" />
+    </g>
+  );
+}
+
+function Helicopter({ x, y, s }: { x: number; y: number; s: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} opacity="0.92">
+      <line x1="10" y1="22" x2="240" y2="14" stroke="#33496a" strokeWidth="3.5" strokeLinecap="round" />
+      <rect x="116" y="16" width="10" height="16" fill="#33496a" />
+      <path d="M70 46 Q74 30 112 30 L150 30 Q186 32 196 52 Q198 72 170 76 L96 76 Q70 74 70 46 Z" fill="#4f6788" />
+      <path d="M80 46 Q84 36 104 36 L112 36 L112 56 L82 56 Z" fill="#c8dbef" />
+      <path d="M160 40 L230 46 L232 54 L168 58 Z" fill="#4f6788" />
+      <path d="M228 34 L240 62" stroke="#33496a" strokeWidth="3" strokeLinecap="round" />
+      <path d="M96 76 L92 90 M164 76 L168 90 M80 92 L184 92" stroke="#33496a" strokeWidth="4" strokeLinecap="round" fill="none" />
+    </g>
+  );
+}
+
+function SalutingSailors({ x, y, s }: { x: number; y: number; s: number }) {
+  const C = "#3d6b9f";
+  const sailor = (dx: number, sc: number, key: number) => (
+    <g key={key} transform={`translate(${dx} ${(1 - sc) * 300}) scale(${sc})`}>
+      {/* cap */}
+      <ellipse cx="60" cy="36" rx="25" ry="8" fill="#eef4fb" />
+      <rect x="44" y="36" width="32" height="8" rx="2" fill={C} />
+      {/* head + neck */}
+      <circle cx="60" cy="58" r="16" fill={C} />
+      <rect x="53" y="70" width="14" height="12" fill={C} />
+      {/* torso */}
+      <path d="M24 98 Q28 80 60 80 Q92 80 96 98 L100 222 L20 222 Z" fill={C} />
+      {/* saluting right arm: shoulder → elbow → brow */}
+      <path d="M90 92 L118 74 L80 46" fill="none" stroke={C} strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
+      {/* left arm at side */}
+      <path d="M30 94 L22 168" fill="none" stroke={C} strokeWidth="15" strokeLinecap="round" />
+      {/* legs */}
+      <path d="M24 222 L30 300 L56 300 L60 238 L64 300 L90 300 L96 222 Z" fill={C} />
+    </g>
+  );
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} opacity="0.4">
+      {sailor(0, 0.84, 1)}
+      {sailor(100, 0.92, 2)}
+      {sailor(206, 1, 3)}
+      <g stroke={C} strokeWidth="4" fill="none">
+        <path d="M-30 252 L340 236" />
+        <path d="M-30 280 L340 266" />
+        <path d="M0 246 L0 300 M110 242 L110 300 M220 238 L220 300 M320 236 L320 300" strokeWidth="3" />
       </g>
-      {/* Crest Crown */}
-      <rect x="54" y="14" width="32" height="10" rx="4" fill="#d4a024" />
-      <circle cx="70" cy="11" r="5" fill="#f0c450" />
-      {/* Navy Shield */}
-      <circle cx="70" cy="62" r="34" fill="#071d3d" stroke="#e7be4c" strokeWidth="3" />
-      {/* Anchor */}
-      <circle cx="70" cy="45" r="4" stroke="#f0c450" strokeWidth="2.5" />
-      <path d="M70 49 V78 M60 55 H80 M54 68 C54 78 62 82 70 82 C78 82 86 78 86 68" stroke="#f0c450" strokeWidth="3" strokeLinecap="round" />
-      {/* Bottom Banner */}
-      <rect x="18" y="96" width="104" height="22" rx="6" fill="#071d3d" stroke="#e7be4c" strokeWidth="2" />
-      <text x="70" y="110" textAnchor="middle" fill="#f5d77f" fontSize="9.5" fontWeight="900" fontFamily="Montserrat, sans-serif">
+    </g>
+  );
+}
+
+function Sea({ id, y, children }: { id: string; y: number; children?: React.ReactNode }) {
+  return (
+    <g transform={`translate(0 ${y})`} mask={`url(#${id}-seafade)`}>
+      <path d="M0,800 C120,780 220,820 340,800 S560,780 700,805 S920,830 1060,810 L1060,1131 L0,1131 Z" fill="#9fc4e6" opacity="0.75" />
+      <path d="M0,848 C140,826 260,868 400,848 S640,828 780,854 S1000,878 1100,858 L1100,1131 L0,1131 Z" fill="#5a8fc8" />
+      {children}
+      <path d="M0,900 C150,880 300,930 460,904 S760,878 920,910 L920,1131 L0,1131 Z" fill="#2b62a3" />
+      <g fill="none" stroke="#ffffff" strokeLinecap="round">
+        <path d="M0,848 C140,826 260,868 400,848 S640,828 780,854" strokeWidth="3" opacity="0.65" />
+        <path d="M0,900 C150,880 300,930 460,904 S760,878 920,910" strokeWidth="4" opacity="0.75" />
+        <path d="M40,940 C120,930 180,955 260,944" strokeWidth="2.5" opacity="0.5" />
+        <path d="M300,962 C380,950 450,972 540,958" strokeWidth="2.5" opacity="0.45" />
+      </g>
+    </g>
+  );
+}
+
+function CornerOrnament({ transform, id }: { transform: string; id: string }) {
+  return (
+    <g transform={transform} fill="none" stroke={`url(#${id}-gold)`} strokeLinecap="round">
+      <path d="M0 96 V18 Q0 0 18 0 H96" strokeWidth="6" />
+      <path d="M12 74 V30 Q12 12 30 12 H74" strokeWidth="2.5" />
+      <path d="M26 26 q18 2 18 18 q-14 0 -18 -18 z" fill={`url(#${id}-gold)`} strokeWidth="1" />
+      <circle cx="96" cy="0" r="4" fill={`url(#${id}-gold)`} />
+      <circle cx="0" cy="96" r="4" fill={`url(#${id}-gold)`} />
+    </g>
+  );
+}
+
+function Laurel({ id, cx, cy, activity }: { id: string; cx: number; cy: number; activity: Activity }) {
+  const leaves = (side: 1 | -1) =>
+    Array.from({ length: 8 }, (_, i) => {
+      const a = ((110 + i * 18) * Math.PI) / 180; // 110° → 236°
+      const r = 62;
+      const lx = cx + side * Math.cos(a) * -r;
+      const ly = cy - Math.sin(a) * -r;
+      const rot = side * ((110 + i * 18) - 90 + 30);
+      return <ellipse key={`${side}-${i}`} cx={lx} cy={ly} rx="15" ry="6.5" transform={`rotate(${-rot} ${lx} ${ly})`} fill={`url(#${id}-gold)`} />;
+    });
+  return (
+    <g>
+      <path d={`M${cx - 30} ${cy + 56} Q${cx - 74} ${cy + 24} ${cx - 58} ${cy - 42}`} stroke={GOLD} strokeWidth="3" fill="none" />
+      <path d={`M${cx + 30} ${cy + 56} Q${cx + 74} ${cy + 24} ${cx + 58} ${cy - 42}`} stroke={GOLD} strokeWidth="3" fill="none" />
+      {leaves(1)}
+      {leaves(-1)}
+      <g stroke={GOLD} strokeWidth="3" strokeLinecap="round" opacity="0.8">
+        <line x1={cx - 44} y1={cy - 4} x2={cx - 22} y2={cy - 4} />
+        <line x1={cx - 48} y1={cy + 10} x2={cx - 26} y2={cy + 10} />
+      </g>
+      <ActivityFigure activity={activity} x={cx - 34} y={cy - 46} s={0.7} color={NAVY} />
+      {[-26, 0, 26].map((dx, i) => (
+        <path
+          key={dx}
+          transform={`translate(${cx + dx} ${cy + 66 + (i === 1 ? 4 : 0)}) scale(${i === 1 ? 1.15 : 0.9})`}
+          d="M0,-10 L2.9,-3.1 L10,-3.1 L4.3,1.2 L6.5,8.1 L0,4 L-6.5,8.1 L-4.3,1.2 L-10,-3.1 L-2.9,-3.1 Z"
+          fill={`url(#${id}-gold)`}
+        />
+      ))}
+    </g>
+  );
+}
+
+/* ───────────────────────── QR ───────────────────────── */
+
+function useQrPath(text: string) {
+  return useMemo(() => {
+    try {
+      const qr = qrcode(0, "M");
+      qr.addData(text);
+      qr.make();
+      const n = qr.getModuleCount();
+      let d = "";
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+      return { d, n };
+    } catch {
+      return null;
+    }
+  }, [text]);
+}
+
+/* ───────────────────────── the SVG ───────────────────────── */
+
+type Prepared = {
+  name: string;
+  nameLatin: boolean;
+  distance: string;
+  time: string | null;
+  bib: string;
+  certNo: string;
+  issued: string | null;
+  activity: Activity;
+  verifyUrl: string;
+};
+
+type NameFit = { lines: string[]; size: number; squeeze: boolean };
+
+/** Split at the space closest to the middle → two balanced lines. */
+function splitName(name: string): [string, string] | null {
+  const mid = name.length / 2;
+  let best = -1;
+  for (let i = 0; i < name.length; i++) if (name[i] === " " && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+  return best > 0 ? [name.slice(0, best), name.slice(best + 1)] : null;
+}
+
+const NAME_MIN_ONE_LINE = 66;
+const NAME_TWO_LINE_MAX = 60;
+const NAME_MIN = 46;
+
+function fitName(name: string, maxW: number, maxSize: number, widthAt: (t: string, size: number) => number): NameFit {
+  const w = widthAt(name, maxSize) || 1;
+  const one = Math.min(maxSize, (maxSize * maxW) / w);
+  if (one >= NAME_MIN_ONE_LINE) return { lines: [name], size: one, squeeze: false };
+  const parts = splitName(name);
+  if (parts) {
+    const wl = Math.max(widthAt(parts[0], maxSize), widthAt(parts[1], maxSize)) || 1;
+    const two = Math.min(NAME_TWO_LINE_MAX, (maxSize * maxW) / wl);
+    if (two >= NAME_MIN) return { lines: parts, size: two, squeeze: false };
+    return { lines: parts, size: NAME_MIN, squeeze: true };
+  }
+  return one >= NAME_MIN ? { lines: [name], size: one, squeeze: false } : { lines: [name], size: NAME_MIN, squeeze: true };
+}
+
+function NameText({ L, p }: { L: Layout; p: Prepared }) {
+  const family = p.nameLatin ? F_SCRIPT : F_NAME_FALLBACK;
+  const weight = p.nameLatin ? 400 : 700;
+  const em = p.nameLatin ? 0.37 : 0.6;
+  const [fit, setFit] = useState<NameFit>(() => fitName(p.name, L.nameMaxW, L.nameMaxSize, (t, sz) => estimateWidth(t, sz, em)));
+
+  useEffect(() => {
+    let cancelled = false;
+    setFit(fitName(p.name, L.nameMaxW, L.nameMaxSize, (t, sz) => estimateWidth(t, sz, em)));
+    const measure = async () => {
+      try {
+        if (document.fonts) await document.fonts.load(`${weight} ${L.nameMaxSize}px ${family.split(",")[0]}`, p.name);
+      } catch {
+        /* keep estimate */
+      }
+      if (cancelled) return;
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (!ctx) return;
+      const widthAt = (t: string, sz: number) => {
+        ctx.font = `${weight} ${sz}px ${family}`;
+        return ctx.measureText(t).width;
+      };
+      setFit(fitName(p.name, L.nameMaxW, L.nameMaxSize, widthAt));
+    };
+    void measure();
+    return () => {
+      cancelled = true;
+    };
+  }, [p.name, family, weight, em, L.nameMaxSize, L.nameMaxW]);
+
+  const lh = fit.size * 0.95;
+  const baselines = fit.lines.length === 2 ? [L.nameY + 6 - lh, L.nameY + 6] : [L.nameY];
+  return (
+    <g>
+      {fit.lines.map((line, i) => (
+        <text
+          key={i}
+          x={L.cx}
+          y={baselines[i]}
+          textAnchor="middle"
+          fontFamily={family}
+          fontWeight={weight}
+          fontSize={fit.size}
+          fill={NAVY_DEEP}
+          {...(fit.squeeze ? { textLength: L.nameMaxW, lengthAdjust: "spacingAndGlyphs" } : {})}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+function StatBox({
+  box,
+  y,
+  label,
+  value,
+  icon,
+  id,
+}: {
+  box: Box;
+  y: number;
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  id: string;
+}) {
+  const h = 82;
+  const textX = box.x + 84;
+  const avail = box.w - 84 - 16;
+  const valueSize = 38;
+  const tooWide = estimateWidth(value, valueSize, 0.46) > avail;
+  return (
+    <g>
+      <rect x={box.x} y={y} width={box.w} height={h} rx="12" fill="#ffffff" fillOpacity="0.94" stroke="#7f9cc4" strokeWidth="1.6" filter={`url(#${id}-shadow)`} />
+      <rect x={box.x + 5} y={y + 5} width={box.w - 10} height={h - 10} rx="9" fill="none" stroke="#c9d7ea" strokeWidth="1" />
+      {icon}
+      <text x={textX} y={y + 33} fontFamily={F_SANS} fontWeight={800} fontSize="17" letterSpacing="1.6" fill={INK}>
+        {label}
+      </text>
+      <text
+        x={textX}
+        y={y + 70}
+        fontFamily={F_TITLE}
+        fontSize={valueSize}
+        fill={NAVY_DEEP}
+        {...(tooWide ? { textLength: avail, lengthAdjust: "spacingAndGlyphs" } : {})}
+      >
+        {value}
+      </text>
+    </g>
+  );
+}
+
+function CertificateSvg({
+  L,
+  p,
+  id,
+  svgRef,
+  fontCss,
+}: {
+  L: Layout;
+  p: Prepared;
+  id: string;
+  svgRef?: React.Ref<SVGSVGElement>;
+  fontCss: string;
+}) {
+  const qr = useQrPath(p.verifyUrl);
+  const { cx } = L;
+  const ribbonHalf = 290;
+  const goldHalf = 316;
+  const goldH = 64;
+
+  const footerLeft = [
+    `CERTIFICATE ID: ${truncate(p.certNo || "—", L.W > 1200 ? 26 : 20)}`,
+    p.bib ? `BIB: ${truncate(p.bib, 16)}` : null,
+    L.W > 1200 && p.issued ? `ISSUED: ${p.issued}` : null,
+  ]
+    .filter(Boolean)
+    .join("   •   ");
+
+  const ix = (b: Box) => b.x + 18;
+  const iy = L.boxesY + 15;
+
+  return (
+    <svg
+      ref={svgRef}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox={`0 0 ${L.W} ${L.H}`}
+      width={L.W}
+      height={L.H}
+      role="img"
+      aria-label={`Indian Navy Day Virtual Run 2026 finisher certificate for ${p.name}`}
+      style={{ display: "block", width: "100%", height: "auto" }}
+    >
+      <style data-cert-fonts="">{fontCss}</style>
+      <defs>
+        <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stopColor="#c9e2f6" />
+          <stop offset="0.38" stopColor="#f4f9fe" />
+          <stop offset="0.72" stopColor="#e3f0fb" />
+          <stop offset="1" stopColor="#b9d8f2" />
+        </linearGradient>
+        <linearGradient id={`${id}-gold`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#8a5a0b" />
+          <stop offset="0.28" stopColor="#d9a933" />
+          <stop offset="0.5" stopColor="#fbe7a1" />
+          <stop offset="0.74" stopColor="#d4a024" />
+          <stop offset="1" stopColor="#8a5a0b" />
+        </linearGradient>
+        <linearGradient id={`${id}-goldband`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#b07a12" />
+          <stop offset="0.2" stopColor="#e9bf4f" />
+          <stop offset="0.5" stopColor="#fff0b3" />
+          <stop offset="0.8" stopColor="#e9bf4f" />
+          <stop offset="1" stopColor="#b07a12" />
+        </linearGradient>
+        <linearGradient id={`${id}-navyband`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#0a2550" />
+          <stop offset="0.5" stopColor="#1a4c8f" />
+          <stop offset="1" stopColor="#0a2550" />
+        </linearGradient>
+        <linearGradient id={`${id}-title`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#14407f" />
+          <stop offset="1" stopColor="#071d43" />
+        </linearGradient>
+        <linearGradient id={`${id}-wave`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#0c3470" />
+          <stop offset="0.6" stopColor="#071d43" />
+          <stop offset="1" stopColor="#0d3a7a" />
+        </linearGradient>
+        <linearGradient id={`${id}-steel`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8aa1bf" />
+          <stop offset="1" stopColor="#566f92" />
+        </linearGradient>
+        <linearGradient id={`${id}-hull`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#4b6688" />
+          <stop offset="1" stopColor="#1f3556" />
+        </linearGradient>
+        <linearGradient id={`${id}-folds`} x1="0" y1="0" x2="1" y2="0.7">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="0.3" stopColor="#ffffff" stopOpacity="0.28" />
+          <stop offset="0.45" stopColor="#000000" stopOpacity="0.08" />
+          <stop offset="0.65" stopColor="#ffffff" stopOpacity="0.22" />
+          <stop offset="0.85" stopColor="#000000" stopOpacity="0.1" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id={`${id}-flagfadeg`} cx="0" cy="0" r="1">
+          <stop offset="0.55" stopColor="#fff" stopOpacity="1" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <mask id={`${id}-flagfade`} maskUnits="userSpaceOnUse" x="0" y="0" width="700" height="520">
+          <rect x="0" y="0" width="700" height="520" fill={`url(#${id}-flagfadeg)`} />
+        </mask>
+        <linearGradient id={`${id}-seafadeg`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="1" />
+          <stop offset="0.42" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="0.82" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <mask id={`${id}-seafade`} maskUnits="userSpaceOnUse" x="0" y="0" width="1100" height="1131">
+          <rect x="0" y="0" width="1100" height="1131" fill={`url(#${id}-seafadeg)`} />
+        </mask>
+        <filter id={`${id}-blur`} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="22" />
+        </filter>
+        <filter id={`${id}-shadow`} x="-10%" y="-20%" width="120%" height="160%">
+          <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor="#0b2a5b" floodOpacity="0.16" />
+        </filter>
+        <filter id={`${id}-textshadow`} x="-5%" y="-20%" width="110%" height="140%">
+          <feDropShadow dx="0" dy="3" stdDeviation="1.5" floodColor="#061a3d" floodOpacity="0.25" />
+        </filter>
+      </defs>
+
+      {/* ── background ── */}
+      <rect width={L.W} height={L.H} fill={`url(#${id}-sky)`} />
+      <g filter={`url(#${id}-blur)`} fill="#ffffff" opacity="0.75">
+        <ellipse cx={L.W * 0.78} cy={L.H * 0.18} rx="190" ry="48" />
+        <ellipse cx={L.W * 0.9} cy={L.H * 0.32} rx="150" ry="40" />
+        <ellipse cx={L.W * 0.2} cy={L.H * 0.42} rx="170" ry="44" />
+        <ellipse cx={L.W * 0.55} cy={L.H * 0.06} rx="220" ry="40" />
+      </g>
+      {/* compass watermark */}
+      <g opacity="0.05" transform={`translate(${cx} ${L.nameY - 40})`}>
+        <circle r="230" fill="none" stroke={NAVY} strokeWidth="4" />
+        <circle r="190" fill="none" stroke={NAVY} strokeWidth="2" strokeDasharray="8 8" />
+        <path d="M0 -240 L28 -28 L240 0 L28 28 L0 240 L-28 28 L-240 0 L-28 -28 Z" fill={NAVY} />
+      </g>
+
+      <TricolourWave id={id} {...L.flag} />
+
+      {/* ── scenery ── */}
+      <Sea id={id} y={L.sea.y}>
+        <Warship id={id} x={L.ship.x} y={L.ship.y - L.sea.y} s={L.ship.s} />
+      </Sea>
+      <Helicopter {...L.heli} />
+      <SalutingSailors {...L.sailors} />
+      <NavyBadge id={id} {...L.badge} />
+
+      {/* ── header ── */}
+      <MountainMark cx={cx} y={L.logoY} color={NAVY} />
+      <text x={cx} y={L.brandY} textAnchor="middle" fontFamily={F_SANS} fontWeight={800} fontStyle="italic" fontSize="44" fill={NAVY}>
+        MountainRun.in
+      </text>
+      <FlagBars x={cx - 250} y={L.brandY - 32} />
+      <FlagBars x={cx + 194} y={L.brandY - 32} />
+
+      <text
+        x={cx}
+        y={L.titleY}
+        textAnchor="middle"
+        fontFamily={F_TITLE}
+        fontSize="118"
+        textLength={L.titleLen}
+        lengthAdjust="spacingAndGlyphs"
+        fill={`url(#${id}-title)`}
+        filter={`url(#${id}-textshadow)`}
+      >
         INDIAN NAVY DAY
       </text>
-    </svg>
-  );
-}
 
-function WarshipSvg({ className = "" }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 320 140" fill="none">
-      <defs>
-        <linearGradient id="shipGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#1e4e8c" />
-          <stop offset="100%" stopColor="#071d3d" />
-        </linearGradient>
-      </defs>
-      {/* Hull */}
-      <path d="M12 96 H292 L272 128 H30 Z" fill="url(#shipGrad)" />
-      {/* Superstructure */}
-      <path d="M68 96 L82 54 H138 L146 28 H178 L188 60 H226 L242 96 Z" fill="url(#shipGrad)" />
-      {/* Mast */}
-      <path d="M162 28 V4 M148 15 H176 M152 22 H172" stroke="#0f3769" strokeWidth="4" strokeLinecap="round" />
-      {/* Deck Gun */}
-      <path d="M250 92 L282 80" stroke="#0f3769" strokeWidth="4" strokeLinecap="round" />
-      {/* Foam Wake */}
-      <path d="M262 126 Q296 116 314 130" stroke="#ffffff" strokeOpacity="0.8" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  );
-}
+      {/* navy ribbon */}
+      <path
+        d={`M${cx - ribbonHalf - 16},${L.ribbonY + 14} Q${cx},${L.ribbonY - 14} ${cx + ribbonHalf + 16},${L.ribbonY + 14} L${cx + ribbonHalf - 14},${L.ribbonY + 64} Q${cx},${L.ribbonY + 44} ${cx - ribbonHalf + 14},${L.ribbonY + 64} Z`}
+        fill="#3f7fc7"
+        opacity="0.55"
+        transform="translate(0 6)"
+      />
+      <path
+        d={`M${cx - ribbonHalf},${L.ribbonY + 8} Q${cx},${L.ribbonY - 16} ${cx + ribbonHalf},${L.ribbonY + 8} L${cx + ribbonHalf - 24},${L.ribbonY + 60} Q${cx},${L.ribbonY + 40} ${cx - ribbonHalf + 24},${L.ribbonY + 60} Z`}
+        fill={`url(#${id}-navyband)`}
+      />
+      <text x={cx} y={L.ribbonY + 44} textAnchor="middle" fontFamily={F_SANS} fontWeight={800} fontSize="36" letterSpacing="4" fill="#ffffff">
+        VIRTUAL RUN 2026
+      </text>
 
-function HelicopterAndSailorsSvg({ className = "" }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 260 220" fill="none">
-      {/* Naval Helicopter */}
-      <g transform="translate(80, 32)">
-        <ellipse cx="42" cy="24" rx="34" ry="12" fill="#163b6b" />
-        <path d="M72 22 L124 14 L130 2 L120 2 L114 19 L70 28 Z" fill="#163b6b" />
-        <ellipse cx="24" cy="22" rx="11" ry="6" fill="#7dd3fc" />
-        <path d="M42 12 V5 M-8 5 H94" stroke="#0a2549" strokeWidth="3" strokeLinecap="round" />
-        <path d="M22 36 L26 42 M58 36 L62 42 M15 42 H70" stroke="#0a2549" strokeWidth="2.5" strokeLinecap="round" />
+      {/* anchor divider */}
+      <g stroke={NAVY} strokeWidth="2.5" strokeLinecap="round">
+        <line x1={cx - 190} y1={L.dividerY} x2={cx - 36} y2={L.dividerY} />
+        <line x1={cx + 36} y1={L.dividerY} x2={cx + 190} y2={L.dividerY} />
       </g>
-      {/* Saluting Sailors Silhouette */}
-      <g transform="translate(30, 105)" fill="#0b2c5c">
-        {[
-          { x: 25, op: 0.38 },
-          { x: 95, op: 0.55 },
-          { x: 168, op: 0.72 },
-        ].map((s, idx) => (
-          <g key={idx} transform={`translate(${s.x}, 0)`} opacity={s.op}>
-            <ellipse cx="14" cy="6" rx="12" ry="4.5" />
-            <circle cx="14" cy="18" r="8.5" />
-            <path d="M0 30 H28 L24 95 H4 Z" />
-            <path d="M25 34 L36 24 L23 13" stroke="#0b2c5c" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-          </g>
-        ))}
-        <path d="M0 86 H215 M0 102 H215" stroke="#0a2a5e" strokeOpacity="0.4" strokeWidth="2.5" />
+      <circle cx={cx - 190} cy={L.dividerY} r="4" fill={NAVY} />
+      <circle cx={cx + 190} cy={L.dividerY} r="4" fill={NAVY} />
+      <AnchorIcon x={cx - 15} y={L.dividerY - 19} s={0.5} color={NAVY} width={7} />
+
+      {/* gold ribbon */}
+      <g>
+        <path d={`M${cx - goldHalf - 70},${L.goldY + 18} L${cx - goldHalf + 12},${L.goldY + 18} L${cx - goldHalf + 12},${L.goldY + goldH + 16} L${cx - goldHalf - 70},${L.goldY + goldH + 16} L${cx - goldHalf - 46},${L.goldY + goldH / 2 + 17} Z`} fill="#b8860b" />
+        <path d={`M${cx + goldHalf + 70},${L.goldY + 18} L${cx + goldHalf - 12},${L.goldY + 18} L${cx + goldHalf - 12},${L.goldY + goldH + 16} L${cx + goldHalf + 70},${L.goldY + goldH + 16} L${cx + goldHalf + 46},${L.goldY + goldH / 2 + 17} Z`} fill="#b8860b" />
+        <path d={`M${cx - goldHalf},${L.goldY + goldH} L${cx - goldHalf + 12},${L.goldY + goldH + 16} L${cx - goldHalf + 12},${L.goldY + goldH} Z`} fill="#6e4806" />
+        <path d={`M${cx + goldHalf},${L.goldY + goldH} L${cx + goldHalf - 12},${L.goldY + goldH + 16} L${cx + goldHalf - 12},${L.goldY + goldH} Z`} fill="#6e4806" />
+        <path
+          d={`M${cx - goldHalf},${L.goldY + 4} Q${cx},${L.goldY - 10} ${cx + goldHalf},${L.goldY + 4} L${cx + goldHalf},${L.goldY + goldH} Q${cx},${L.goldY + goldH - 14} ${cx - goldHalf},${L.goldY + goldH} Z`}
+          fill={`url(#${id}-goldband)`}
+          stroke="#8a5a0b"
+          strokeWidth="2"
+        />
+        <text x={cx} y={L.goldY + 46} textAnchor="middle" fontFamily={F_SANS} fontWeight={900} fontSize="38" letterSpacing="4" fill={NAVY_DEEP}>
+          FINISHER CERTIFICATE
+        </text>
       </g>
+
+      {/* ── body ── */}
+      <text x={cx} y={L.certifyY} textAnchor="middle" fontFamily={F_SANS} fontWeight={600} fontSize="29" fill={INK}>
+        This is to certify that
+      </text>
+      <NameText L={L} p={p} />
+      <line x1={cx - L.lineHalf} y1={L.lineY} x2={cx + L.lineHalf} y2={L.lineY} stroke={NAVY} strokeWidth="2" />
+      <line x1={cx - L.lineHalf * 0.45} y1={L.lineY + 6} x2={cx + L.lineHalf * 0.45} y2={L.lineY + 6} stroke={GOLD} strokeWidth="2" />
+      <text x={cx} y={L.completedY} textAnchor="middle" fontFamily={F_SANS} fontWeight={600} fontSize="29" fill={INK}>
+        has successfully completed the
+      </text>
+      <text x={cx} y={L.eventY} textAnchor="middle" fontFamily={F_SANS} fontWeight={800} fontSize="42" fill={NAVY_DEEP}>
+        Indian Navy Day Virtual Run 2026
+      </text>
+
+      {/* stats */}
+      <StatBox
+        id={id}
+        box={L.boxes[0]}
+        y={L.boxesY}
+        label="DISTANCE"
+        value={p.distance}
+        icon={<ActivityFigure activity={p.activity} x={ix(L.boxes[0])} y={iy - 2} s={0.54} color={NAVY} />}
+      />
+      {p.time ? (
+        <StatBox id={id} box={L.boxes[1]} y={L.boxesY} label="TIME" value={p.time} icon={<StopwatchIcon x={ix(L.boxes[1])} y={iy} s={0.54} color={NAVY} />} />
+      ) : (
+        <StatBox id={id} box={L.boxes[1]} y={L.boxesY} label="BIB NUMBER" value={truncate(p.bib || "—", 12)} icon={<BibIcon x={ix(L.boxes[1])} y={iy} s={0.54} color={NAVY} />} />
+      )}
+      <StatBox id={id} box={L.boxes[2]} y={L.boxesY} label="EVENT PERIOD" value={EVENT_PERIOD} icon={<CalendarIcon x={ix(L.boxes[2])} y={iy} s={0.54} color={NAVY} />} />
+
+      {/* QR */}
+      <g>
+        <rect x={L.qr.x - 8} y={L.qr.y - 8} width={L.qr.size + 16} height={L.qr.size + 16} rx="8" fill="#ffffff" stroke={GOLD} strokeWidth="2.5" />
+        {qr && (
+          <path d={qr.d} transform={`translate(${L.qr.x} ${L.qr.y}) scale(${L.qr.size / qr.n})`} fill={NAVY_DEEP} shapeRendering="crispEdges" />
+        )}
+        <text x={L.qr.x + L.qr.size / 2} y={L.qr.y + L.qr.size + 34} textAnchor="middle" fontFamily={F_SANS} fontWeight={800} fontSize="16" letterSpacing="0.6" fill={NAVY_DEEP}>
+          Verify Certificate
+        </text>
+      </g>
+
+      <Laurel id={id} cx={L.emblem.cx} cy={L.emblem.cy} activity={p.activity} />
+
+      {/* signature */}
+      <g>
+        <text x={L.sig.cx} y={L.sig.y} textAnchor="middle" fontFamily={F_SIGN} fontSize="62" fill={NAVY_DEEP} transform={`rotate(-4 ${L.sig.cx} ${L.sig.y})`}>
+          Mountain Run
+        </text>
+        <line x1={L.sig.cx - 115} y1={L.sig.y + 18} x2={L.sig.cx + 115} y2={L.sig.y + 18} stroke={NAVY} strokeWidth="2" />
+        <text x={L.sig.cx} y={L.sig.y + 48} textAnchor="middle" fontFamily={F_SANS} fontWeight={800} fontSize="21" fill={NAVY_DEEP}>
+          Event Director
+        </text>
+        <text x={L.sig.cx} y={L.sig.y + 74} textAnchor="middle" fontFamily={F_SANS} fontWeight={700} fontSize="19" fill={INK}>
+          MountainRun.in
+        </text>
+      </g>
+
+      {/* ── bottom wave + footer ── */}
+      <path d={L.wave} fill={`url(#${id}-wave)`} />
+      <path d={L.waveLine} transform="translate(0 -10)" fill="none" stroke="#2f6fbf" strokeWidth="10" opacity="0.6" />
+      <path d={L.waveLine} fill="none" stroke={`url(#${id}-goldband)`} strokeWidth="6" />
+      <text x={L.footerPad} y={L.footerY} fontFamily={F_SANS} fontWeight={700} fontSize="16" letterSpacing="1" fill="#dbe7f5">
+        {footerLeft}
+      </text>
+      <text x={L.W - L.footerPad} y={L.footerY} textAnchor="end" fontFamily={F_SANS} fontWeight={800} fontSize="16" letterSpacing="1" fill="#f3d27a">
+        VERIFIED • MOUNTAINRUN.IN
+      </text>
+
+      {/* ── frame ── */}
+      <rect x="12" y="12" width={L.W - 24} height={L.H - 24} fill="none" stroke={`url(#${id}-gold)`} strokeWidth="12" />
+      <rect x="28" y="28" width={L.W - 56} height={L.H - 56} fill="none" stroke={GOLD} strokeWidth="2" />
+      <CornerOrnament id={id} transform="translate(36 36)" />
+      <CornerOrnament id={id} transform={`translate(${L.W - 36} 36) scale(-1 1)`} />
+      <CornerOrnament id={id} transform={`translate(36 ${L.H - 36}) scale(1 -1)`} />
+      <CornerOrnament id={id} transform={`translate(${L.W - 36} ${L.H - 36}) scale(-1 -1)`} />
     </svg>
   );
 }
 
-/* ─────────────────────────── MAIN COMPONENT ─────────────────────────── */
+/* ───────────────────────── export (PNG) ───────────────────────── */
+
+async function toDataUrl(url: string) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`font ${url} ${res.status}`);
+  const blob = await res.blob();
+  return new Promise<string>((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result as string);
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(blob);
+  });
+}
+
+let embeddedFontCss: Promise<string> | null = null;
+function getEmbeddedFontCss() {
+  if (!embeddedFontCss) {
+    embeddedFontCss = (async () => {
+      const entries = await Promise.all(
+        (Object.keys(FONT_FILES) as (keyof typeof FONT_FILES)[]).map(async (k) => [k, await toDataUrl(FONT_FILES[k])] as const),
+      );
+      return fontFaceCss(Object.fromEntries(entries) as Record<keyof typeof FONT_FILES, string>);
+    })().catch((e) => {
+      embeddedFontCss = null; // allow retry
+      throw e;
+    });
+  }
+  return embeddedFontCss;
+}
+
+async function renderSvgToPngBlob(svg: SVGSVGElement, W: number, H: number, scale = 2): Promise<Blob> {
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute("width", String(W));
+  clone.setAttribute("height", String(H));
+  clone.removeAttribute("style");
+  const styleEl = clone.querySelector("style[data-cert-fonts]");
+  try {
+    const css = await getEmbeddedFontCss();
+    if (styleEl) styleEl.textContent = css;
+  } catch {
+    /* fonts unavailable → system fallbacks still render a valid certificate */
+  }
+  const xml = new XMLSerializer().serializeToString(clone);
+  const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }));
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("SVG image failed to load"));
+      img.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    // Safari sometimes paints embedded fonts only on the 2nd draw.
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    await new Promise((r) => setTimeout(r, 150));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encode failed"))), "image/png"),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* ───────────────────────── main component ───────────────────────── */
 
 export function NavyDayCertificateCanvas({
   data,
@@ -876,337 +1109,160 @@ export function NavyDayCertificateCanvas({
   onShare?: () => void;
   copied?: boolean;
 }) {
-  const [downloading, setDownloading] = useState(false);
+  const rawId = useId();
+  const id = `nd${rawId.replace(/[^a-zA-Z0-9]/g, "")}`;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [busy, setBusy] = useState<null | "download" | "share">(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const cleanCertNumber = data.certificateNumber.replace(/[[\]]/g, "").trim();
-  const verifyUrl =
-    typeof window !== "undefined"
-      ? window.location.href
-      : `https://mountainrun.in/certificates/${cleanCertNumber}`;
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=0&color=071d3d&bgcolor=ffffff&data=${encodeURIComponent(verifyUrl)}`;
+  const L = viewMode === "portrait" ? PORTRAIT : LANDSCAPE;
 
-  const handleNavyDownload = async () => {
+  const prepared: Prepared = useMemo(() => {
+    const certNo = cleanText(data.certificateNumber);
+    const { name, latin } = formatName(data.runnerName);
+    return {
+      name,
+      nameLatin: latin,
+      distance: formatDistance(data.distance),
+      time: formatFinishTime(data.finishTimeSeconds),
+      bib: cleanText(data.bibNumber),
+      certNo,
+      issued: formatIssued(data.issuedAt),
+      activity: getActivity(data.activityType, data.distance),
+      verifyUrl: `${SITE_ORIGIN}/certificates/${encodeURIComponent(certNo || cleanText(data.bibNumber))}`,
+    };
+  }, [data]);
+
+  const fontCss = useMemo(() => fontFaceCss(FONT_FILES), []);
+  const fileBase = `MountainRun-NavyDay-2026-${(prepared.bib || prepared.certNo || "Finisher").replace(/[^A-Za-z0-9_-]/g, "")}${viewMode === "portrait" ? "-mobile" : ""}`;
+
+  const makePng = useCallback(async () => {
+    if (!svgRef.current) throw new Error("Certificate not ready");
+    if (document.fonts?.ready) await document.fonts.ready;
+    return renderSvgToPngBlob(svgRef.current, L.W, L.H, 2);
+  }, [L.W, L.H]);
+
+  const handleDownload = async () => {
+    setErrorMsg(null);
+    setBusy("download");
     try {
-      setDownloading(true);
-      const dataUrl = await generateNavyDayCertificatePng(data);
-      if (dataUrl) {
-        const link = document.createElement("a");
-        link.download = `MountainRun-IndianNavyDay-Certificate-${data.bibNumber || cleanCertNumber || "Finisher"}.png`;
-        link.href = dataUrl;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
+      saveBlob(await makePng(), `${fileBase}.png`);
+    } catch (e) {
+      console.error("Navy certificate export failed", e);
+      setErrorMsg("Download nahi ho paya. Print → Save as PDF try karein.");
     } finally {
-      setDownloading(false);
+      setBusy(null);
     }
   };
 
-  const handleWhatsAppShare = () => {
-    if (typeof window !== "undefined") {
-      const shareText = `⚓ Proud to share my official Finisher Certificate for the Indian Navy Day Virtual Run 2026 (${formatDistanceLabel(data.distance)}) with Mountain Run!\n\nVerify certificate: ${window.location.href}`;
-      window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`, "_blank");
+  const shareText = `⚓ Proud to share my Finisher Certificate for the Indian Navy Day Virtual Run 2026 (${prepared.distance}) with MountainRun.in!\n\nVerify: ${prepared.verifyUrl}`;
+
+  const handleShare = async () => {
+    setErrorMsg(null);
+    // Mobile: share the actual PNG to WhatsApp/Instagram via the native sheet.
+    try {
+      if (typeof navigator !== "undefined" && navigator.share && navigator.canShare) {
+        setBusy("share");
+        const blob = await makePng();
+        const file = new File([blob], `${fileBase}.png`, { type: "image/png" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], text: shareText, title: "Indian Navy Day Virtual Run 2026" });
+          return;
+        }
+      }
+    } catch (e) {
+      if ((e as DOMException)?.name === "AbortError") return; // user closed the sheet
+    } finally {
+      setBusy(null);
     }
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`, "_blank", "noopener,noreferrer");
   };
 
   const isPortrait = viewMode === "portrait";
 
   return (
-    <div className={`w-full mx-auto space-y-5 sm:space-y-6 transition-all duration-300 relative ${isPortrait ? "max-w-lg" : "max-w-4xl"}`}>
-      {/* Ambient Naval Glow */}
-      <div className="absolute -inset-4 sm:-inset-8 rounded-[2.5rem] bg-gradient-to-tr from-[#071d3d]/25 via-[#38bdf8]/15 to-[#d4a024]/20 blur-3xl opacity-80 pointer-events-none -z-10" />
+    <div className={`relative mx-auto w-full space-y-4 sm:space-y-5 ${isPortrait ? "max-w-xl" : "max-w-5xl"}`}>
+      {/* Print: only the certificate, edge to edge, correct orientation */}
+      <style>{`
+        @media print {
+          @page { size: A4 ${isPortrait ? "portrait" : "landscape"}; margin: 0; }
+          html, body { background: #fff !important; }
+          body * { visibility: hidden !important; }
+          #certificate-print, #certificate-print * { visibility: visible !important; }
+          #certificate-print { position: fixed !important; inset: 0 !important; margin: 0 !important;
+            width: 100vw !important; height: 100vh !important; max-width: none !important;
+            box-shadow: none !important; border-radius: 0 !important; display: flex !important;
+            align-items: center; justify-content: center; }
+          #certificate-print svg { width: 100% !important; height: 100% !important; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        }
+      `}</style>
 
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d4a024]/40 bg-[#071d3d]/90 px-4 py-3 text-white shadow-lg print:hidden">
-        <div className="flex items-center gap-2.5">
-          <span className="text-lg">⚓</span>
-          <div>
-            <p className="text-xs font-black uppercase tracking-wider text-[#f0c450]">
-              Indian Navy Day Virtual Run 2026
-            </p>
+      {/* Action bar */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#d4a024]/40 bg-[#071d3d]/95 px-4 py-3 text-white shadow-lg sm:flex-row sm:items-center sm:justify-between print:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="text-lg" aria-hidden>
+            ⚓
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-black uppercase tracking-wider text-[#f0c450]">Indian Navy Day Virtual Run 2026</p>
             <p className="text-[11px] text-sky-200/80">
-              High-Res 2048×1366 Print-Ready PNG • Zero Overlap
+              {isPortrait ? "Mobile format • 2262×3200 PNG" : "A4 landscape • 3200×2262 PNG"}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
-            onClick={handleNavyDownload}
-            disabled={downloading}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#d4a024] to-[#f0c450] px-4 py-2 text-xs font-black uppercase tracking-wide text-[#071d3d] shadow-md hover:brightness-105 active:scale-95 transition disabled:opacity-60"
+            onClick={handleDownload}
+            disabled={busy !== null}
+            className="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d4a024] to-[#f0c450] px-4 py-2.5 text-xs font-black uppercase tracking-wide text-[#071d3d] shadow-md transition hover:brightness-105 active:scale-95 disabled:opacity-60 sm:col-span-1"
           >
-            {downloading ? "Generating PNG..." : "⬇️ Download High-Res PNG"}
+            {busy === "download" ? "Preparing…" : "⬇ Download PNG"}
+          </button>
+          <button
+            type="button"
+            onClick={handleShare}
+            disabled={busy !== null}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#138808] px-3 py-2.5 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-60"
+          >
+            {busy === "share" ? "Opening…" : "Share"}
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/30 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-300/30 bg-white/10 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
           >
-            🖨️ Print / PDF
-          </button>
-          <button
-            type="button"
-            onClick={handleWhatsAppShare}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#138808] px-3 py-2 text-xs font-bold text-white hover:brightness-110 transition"
-          >
-            📲 WhatsApp
+            Print / PDF
           </button>
           {onShare && (
             <button
               type="button"
               onClick={onShare}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+              className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-white/20 sm:col-span-1"
             >
-              {copied ? "✅ Copied" : "🔗 Copy Link"}
+              {copied ? "✓ Link copied" : "Copy link"}
             </button>
           )}
         </div>
       </div>
+      {errorMsg && (
+        <p role="alert" className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-200 print:hidden">
+          {errorMsg}
+        </p>
+      )}
 
-      {/* Certificate Canvas */}
+      {/* Certificate — scales fluidly, identical on every screen */}
       <article
-        ref={certRef}
+        ref={certRef as React.RefObject<HTMLElement>}
         id="certificate-print"
-        className={`relative overflow-hidden rounded-2xl sm:rounded-3xl shadow-2xl mx-auto select-none ${
-          isPortrait ? "w-full" : "w-[760px] sm:w-full"
-        }`}
-        style={{
-          background: "linear-gradient(155deg, #d7ecfb 0%, #f5fafe 38%, #e4f1fb 70%, #badbf5 100%)",
-          border: "3.5px solid #c8961e",
-          boxShadow: "0 24px 60px rgba(7, 29, 61, 0.35)",
-          color: "#071d3d",
-        }}
+        className="relative mx-auto w-full overflow-hidden rounded-md shadow-[0_24px_60px_rgba(7,29,61,0.35)] sm:rounded-lg"
+        style={{ aspectRatio: `${L.W} / ${L.H}`, background: "#eaf4fc" }}
       >
-        {/* Inner Gold Frame */}
-        <div className="pointer-events-none absolute inset-2 sm:inset-3 rounded-xl sm:rounded-2xl border border-[#e7be4c]/80 z-20" />
-
-        {/* Corner Accents */}
-        <div className="pointer-events-none absolute top-2 left-2 w-8 h-8 border-t-4 border-l-4 border-[#c8961e] rounded-tl-xl z-20" />
-        <div className="pointer-events-none absolute top-2 right-2 w-8 h-8 border-t-4 border-r-4 border-[#c8961e] rounded-tr-xl z-20" />
-        <div className="pointer-events-none absolute bottom-2 left-2 w-8 h-8 border-b-4 border-l-4 border-[#c8961e] rounded-bl-xl z-20" />
-        <div className="pointer-events-none absolute bottom-2 right-2 w-8 h-8 border-b-4 border-r-4 border-[#c8961e] rounded-br-xl z-20" />
-
-        {/* Top-Left Tricolor Ribbon Wave + Ashoka Chakra Watermark */}
-        <svg className="pointer-events-none absolute top-0 left-0 w-40 h-32 sm:w-64 sm:h-48 z-0" viewBox="0 0 260 190" fill="none">
-          <path d="M0 0 H210 Q130 60 0 110 Z" fill="#FF9933" />
-          <path d="M0 55 Q110 35 210 0 H235 Q130 85 0 145 Z" fill="#FFFFFF" />
-          <path d="M0 108 Q115 65 235 0 H255 Q140 105 0 175 Z" fill="#138808" />
-          <circle cx="135" cy="95" r="44" stroke="#0a2a5e" strokeOpacity="0.16" strokeWidth="2.5" />
-          <circle cx="135" cy="95" r="8" stroke="#0a2a5e" strokeOpacity="0.16" strokeWidth="1.5" />
-        </svg>
-
-        {/* Center Compass Rose Watermark */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.045] z-0">
-          <svg className="w-72 h-72 sm:w-96 sm:h-96" viewBox="0 0 200 200" fill="none">
-            <circle cx="100" cy="100" r="88" stroke="#071d3d" strokeWidth="2" />
-            <circle cx="100" cy="100" r="72" stroke="#071d3d" strokeWidth="1.5" strokeDasharray="4 4" />
-            <path d="M100 6 L112 88 L194 100 L112 112 L100 194 L88 112 L6 100 L88 88 Z" fill="#071d3d" />
-          </svg>
-        </div>
-
-        {/* Left Side Naval Warship (subtle in portrait, crisp in landscape) */}
-        <WarshipSvg
-          className={`pointer-events-none absolute bottom-12 sm:bottom-14 left-1 z-0 transition-opacity ${
-            isPortrait ? "w-28 opacity-15" : "w-36 sm:w-44 opacity-85"
-          }`}
-        />
-
-        {/* Right Side Helicopter & Saluting Sailors */}
-        <HelicopterAndSailorsSvg
-          className={`pointer-events-none absolute bottom-12 sm:bottom-14 right-1 z-0 transition-opacity ${
-            isPortrait ? "w-24 opacity-15" : "w-32 sm:w-44 opacity-90"
-          }`}
-        />
-
-        {/* ── MAIN CONTENT FLOW (Relative z-10, Strict Flex/Grid, Zero Overlap) ── */}
-        <div className={`relative z-10 flex flex-col items-center text-center ${isPortrait ? "px-5 pt-7 pb-16" : "px-8 sm:px-14 pt-7 sm:pt-9 pb-16 sm:pb-20"}`}>
-          {/* Top Row: Spacer / Center Crest / Right Naval Crest */}
-          <div className="w-full grid grid-cols-3 items-start gap-2">
-            <div />
-            <div className="flex flex-col items-center">
-              <svg className="w-10 h-6 sm:w-14 sm:h-8" viewBox="0 0 72 46" fill="none">
-                <polygon points="36,4 12,38 60,38" fill="#071d3d" />
-                <polygon points="52,16 38,38 66,38" fill="#13417e" opacity="0.88" />
-                <polygon points="36,4 30,16 36,13 42,16" fill="#ffffff" />
-              </svg>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="hidden sm:inline-flex flex-col w-6 h-2.5 overflow-hidden rounded-[2px] border border-black/10">
-                  <span className="flex-1 bg-[#FF9933]" />
-                  <span className="flex-1 bg-white" />
-                  <span className="flex-1 bg-[#138808]" />
-                </span>
-                <span className="text-xs sm:text-base font-black tracking-tight text-[#071d3d]">
-                  MountainRun.in
-                </span>
-                <span className="hidden sm:inline-flex flex-col w-6 h-2.5 overflow-hidden rounded-[2px] border border-black/10">
-                  <span className="flex-1 bg-[#FF9933]" />
-                  <span className="flex-1 bg-white" />
-                  <span className="flex-1 bg-[#138808]" />
-                </span>
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <NavalCrestSvg />
-            </div>
-          </div>
-
-          {/* Main Navy Day Title */}
-          <h2
-            className={`font-black uppercase tracking-wide text-[#071d3d] leading-none mt-1 ${
-              isPortrait ? "text-2xl sm:text-4xl" : "text-3xl sm:text-5xl"
-            }`}
-            style={{ fontFamily: "'Cinzel', 'Montserrat', serif" }}
-          >
-            INDIAN NAVY DAY
-          </h2>
-
-          {/* Navy Ribbon: VIRTUAL RUN 2026 */}
-          <div className="mt-2 inline-flex items-center justify-center bg-[#071d3d] border border-[#d4a024] px-6 sm:px-10 py-1 sm:py-1.5 rounded-sm shadow-md">
-            <span className="text-[0.65rem] sm:text-sm font-extrabold uppercase tracking-[0.22em] text-white">
-              VIRTUAL RUN 2026
-            </span>
-          </div>
-
-          <div className="text-base sm:text-xl text-[#071d3d] mt-1 leading-none">⚓</div>
-
-          {/* Gold Ribbon: FINISHER CERTIFICATE */}
-          <div
-            className="mt-2 px-6 sm:px-12 py-1.5 sm:py-2 rounded-md border border-[#8a6204] shadow-md"
-            style={{
-              background: "linear-gradient(90deg, #b8860b 0%, #f3cf65 30%, #ffe694 50%, #f3cf65 70%, #b8860b 100%)",
-            }}
-          >
-            <span className="text-xs sm:text-lg font-black uppercase tracking-[0.2em] text-[#071d3d]">
-              FINISHER CERTIFICATE
-            </span>
-          </div>
-
-          {/* Certification Intro */}
-          <p className="mt-4 sm:mt-5 text-xs sm:text-sm font-semibold text-[#2b3e58]">
-            This is to certify that
-          </p>
-
-          {/* Participant Name (Responsive & Auto-Wrapping) */}
-          <div className="mt-1 px-4 max-w-xl sm:max-w-2xl">
-            <p
-              className={`font-bold text-[#071d3d] break-words leading-tight ${
-                isPortrait ? "text-3xl sm:text-5xl" : "text-4xl sm:text-6xl"
-              }`}
-              style={{
-                fontFamily: "'Great Vibes', 'Dancing Script', cursive",
-                textShadow: "0 1px 2px rgba(7,29,61,0.12)",
-              }}
-            >
-              {data.runnerName}
-            </p>
-            <div className="h-[1.5px] w-44 sm:w-72 mx-auto mt-1 bg-gradient-to-r from-transparent via-[#c8961e] to-transparent" />
-          </div>
-
-          <p className="mt-2.5 text-xs sm:text-sm font-semibold text-[#1e293b]">
-            has successfully completed the
-          </p>
-          <p className="text-sm sm:text-xl font-black text-[#071d3d] tracking-tight">
-            Indian Navy Day Virtual Run 2026
-          </p>
-
-          {/* 3 Clean Stat Cards */}
-          <div
-            className={`mt-5 w-full max-w-xl grid gap-2.5 sm:gap-4 ${
-              isPortrait ? "grid-cols-1" : "grid-cols-3"
-            }`}
-          >
-            <div className="rounded-xl border border-[#b8cce0] bg-white/90 backdrop-blur-sm px-3 py-2.5 sm:py-3 shadow-sm">
-              <p className="text-[0.55rem] sm:text-[0.65rem] font-extrabold uppercase tracking-[0.16em] text-slate-500">
-                🏃 DISTANCE
-              </p>
-              <p className="text-sm sm:text-lg font-black text-[#071d3d] mt-0.5">
-                {formatDistanceLabel(data.distance)}
-              </p>
-              <p className="text-[0.55rem] font-extrabold uppercase tracking-wider text-[#c8961e]">
-                {getActivityLabel(data.activityType, data.distance)}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#b8cce0] bg-white/90 backdrop-blur-sm px-3 py-2.5 sm:py-3 shadow-sm">
-              <p className="text-[0.55rem] sm:text-[0.65rem] font-extrabold uppercase tracking-[0.16em] text-slate-500">
-                ⏱️ FINISH TIME
-              </p>
-              <p className="text-sm sm:text-lg font-black font-mono text-[#071d3d] mt-0.5">
-                {formatFinishTime(data.finishTimeSeconds)}
-              </p>
-              <p className="text-[0.55rem] font-extrabold uppercase tracking-wider text-[#c8961e]">
-                VERIFIED TIMING
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#b8cce0] bg-white/90 backdrop-blur-sm px-3 py-2.5 sm:py-3 shadow-sm">
-              <p className="text-[0.55rem] sm:text-[0.65rem] font-extrabold uppercase tracking-[0.16em] text-slate-500">
-                📅 EVENT PERIOD
-              </p>
-              <p className="text-sm sm:text-base font-black text-[#071d3d] mt-0.5">
-                4 – 10 DEC 2026
-              </p>
-              <p className="text-[0.55rem] font-extrabold uppercase tracking-wider text-[#c8961e]">
-                BIB: {data.bibNumber}
-              </p>
-            </div>
-          </div>
-
-          {/* Bottom Row: QR Code / Center Naval Seal / Director Signature */}
-          <div
-            className={`mt-6 w-full max-w-md grid items-end gap-4 ${
-              isPortrait ? "grid-cols-1 justify-items-center" : "grid-cols-3"
-            }`}
-          >
-            {/* QR Code */}
-            <div className="flex flex-col items-center">
-              <div className="rounded-lg border-2 border-[#c8961e] bg-white p-1 shadow-sm">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={qrUrl} alt="Verify Certificate QR" className="w-14 h-14 sm:w-16 sm:h-16" />
-              </div>
-              <p className="text-[0.55rem] font-extrabold uppercase tracking-wider text-[#071d3d] mt-1">
-                Verify Certificate
-              </p>
-            </div>
-
-            {/* Center Laurel Runner Seal */}
-            <div className="flex flex-col items-center justify-center">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-[#d4a024] bg-white/95 shadow-md flex flex-col items-center justify-center">
-                <span className="text-[0.45rem] font-black uppercase tracking-widest text-[#071d3d]">OFFICIAL</span>
-                <span className="text-lg sm:text-xl leading-none my-0.5 text-[#c8961e]">⚓</span>
-                <span className="text-[0.45rem] font-black uppercase tracking-widest text-[#071d3d]">FINISHER</span>
-              </div>
-            </div>
-
-            {/* Event Director Signature */}
-            <div className="flex flex-col items-center">
-              <p
-                className="text-xl sm:text-2xl font-bold text-[#071d3d] leading-none"
-                style={{ fontFamily: "'Dancing Script', cursive" }}
-              >
-                Mountain Run
-              </p>
-              <div className="h-0.5 w-28 sm:w-32 bg-[#c8961e] my-1" />
-              <p className="text-[0.65rem] font-extrabold text-[#071d3d]">Event Director</p>
-              <p className="text-[0.55rem] font-bold text-slate-600">MountainRun.in</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Sweeping Bottom Navy & Gold Wave */}
-        <svg className="pointer-events-none absolute bottom-0 left-0 w-full h-14 sm:h-20 z-10" viewBox="0 0 1200 120" preserveAspectRatio="none">
-          <path d="M0 34 Q360 78 1200 12 V120 H0 Z" fill="#0b356e" />
-          <path d="M0 48 Q420 84 1200 26 V120 H0 Z" fill="#071d3d" />
-          <path d="M0 34 Q360 78 1200 12" stroke="#e7be4c" strokeWidth="4" fill="none" />
-        </svg>
-
-        {/* Bottom Footer Text inside Navy Wave */}
-        <div className="relative z-20 -mt-9 sm:-mt-10 pb-2.5 px-5 sm:px-8 flex flex-wrap items-center justify-between gap-2 text-[0.55rem] sm:text-xs font-mono font-bold text-slate-200">
-          <span>CERT ID: {cleanCertNumber} • BIB: {data.bibNumber}</span>
-          <span className="text-[#f5d77f]">VERIFIED BY MOUNTAINRUN.IN</span>
-        </div>
+        <CertificateSvg L={L} p={prepared} id={id} svgRef={svgRef} fontCss={fontCss} />
       </article>
     </div>
   );
 }
+
+export default NavyDayCertificateCanvas;
