@@ -207,46 +207,6 @@ const LANDSCAPE: Layout = {
   footerPad: 152,
 };
 
-const PORTRAIT: Layout = {
-  W: 1131,
-  H: 1600,
-  cx: 565.5,
-  flag: { x: 0, y: 0, s: 0.78 },
-  badge: { x: 930, y: 56, s: 0.78 },
-  logoY: 70,
-  brandY: 168,
-  titleY: 330,
-  titleLen: 700,
-  ribbonY: 352,
-  dividerY: 436,
-  goldY: 466,
-  certifyY: 606,
-  nameY: 730,
-  nameMaxW: 880,
-  nameMaxSize: 108,
-  lineY: 762,
-  lineHalf: 360,
-  completedY: 812,
-  eventY: 866,
-  boxesY: 908,
-  boxes: [
-    { x: 120, w: 270 },
-    { x: 400, w: 280 },
-    { x: 690, w: 320 },
-  ],
-  qr: { x: 150, y: 1046, size: 112 },
-  emblem: { cx: 565.5, cy: 1110 },
-  sig: { cx: 880, y: 1092 },
-  sea: { y: 520 },
-  ship: { x: 10, y: 1150, s: 0.66 },
-  heli: { x: 640, y: 1226, s: 0.6 },
-  sailors: { x: 880, y: 1176, s: 0.68 },
-  wave: "M0,1470 C330,1540 800,1540 1131,1420 L1131,1600 L0,1600 Z",
-  waveLine: "M0,1470 C330,1540 800,1540 1131,1420",
-  footerY: 1558,
-  footerPad: 140,
-};
-
 /* ───────────────────────── small art pieces ───────────────────────── */
 
 function AshokaChakra({ cx, cy, r, color = "#0a3a8c" }: { cx: number; cy: number; r: number; color?: string }) {
@@ -1098,12 +1058,12 @@ function saveBlob(blob: Blob, filename: string) {
 
 export function NavyDayCertificateCanvas({
   data,
-  viewMode = "landscape",
   certRef,
   onShare,
   copied,
 }: {
   data: NavyCertificateData;
+  /** Accepted for API compatibility; the Navy Day certificate is always landscape. */
   viewMode?: "landscape" | "portrait";
   certRef: React.RefObject<HTMLElement | null>;
   onShare?: () => void;
@@ -1115,7 +1075,8 @@ export function NavyDayCertificateCanvas({
   const [busy, setBusy] = useState<null | "download" | "share">(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const L = viewMode === "portrait" ? PORTRAIT : LANDSCAPE;
+  // Always the true A4-landscape certificate; on small screens it simply scales down.
+  const L = LANDSCAPE;
 
   const prepared: Prepared = useMemo(() => {
     const certNo = cleanText(data.certificateNumber);
@@ -1134,7 +1095,7 @@ export function NavyDayCertificateCanvas({
   }, [data]);
 
   const fontCss = useMemo(() => fontFaceCss(FONT_FILES), []);
-  const fileBase = `MountainRun-NavyDay-2026-${(prepared.bib || prepared.certNo || "Finisher").replace(/[^A-Za-z0-9_-]/g, "")}${viewMode === "portrait" ? "-mobile" : ""}`;
+  const fileBase = `MountainRun-NavyDay-2026-${(prepared.bib || prepared.certNo || "Finisher").replace(/[^A-Za-z0-9_-]/g, "")}`;
 
   const makePng = useCallback(async () => {
     if (!svgRef.current) throw new Error("Certificate not ready");
@@ -1178,14 +1139,12 @@ export function NavyDayCertificateCanvas({
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`, "_blank", "noopener,noreferrer");
   };
 
-  const isPortrait = viewMode === "portrait";
-
   return (
-    <div className={`relative mx-auto w-full space-y-4 sm:space-y-5 ${isPortrait ? "max-w-xl" : "max-w-5xl"}`}>
+    <div className={`relative mx-auto w-full space-y-4 sm:space-y-5 max-w-5xl`}>
       {/* Print: only the certificate, edge to edge, correct orientation */}
       <style>{`
         @media print {
-          @page { size: A4 ${isPortrait ? "portrait" : "landscape"}; margin: 0; }
+          @page { size: A4 landscape; margin: 0; }
           html, body { background: #fff !important; }
           body * { visibility: hidden !important; }
           #certificate-print, #certificate-print * { visibility: visible !important; }
@@ -1207,7 +1166,7 @@ export function NavyDayCertificateCanvas({
           <div className="min-w-0">
             <p className="truncate text-xs font-black uppercase tracking-wider text-[#f0c450]">Indian Navy Day Virtual Run 2026</p>
             <p className="text-[11px] text-sky-200/80">
-              {isPortrait ? "Mobile format • 2262×3200 PNG" : "A4 landscape • 3200×2262 PNG"}
+              A4 landscape • 3200×2262 PNG
             </p>
           </div>
         </div>

@@ -1199,8 +1199,8 @@ export default function CertificateVerifyPage() {
                   <span>Verified Finisher</span>
                 </div>
 
-                {/* View Mode Toggle Switch */}
-                <div className="inline-flex rounded-xl bg-white/5 p-1 border border-white/15 backdrop-blur-sm shadow-sm">
+                {/* View Mode Toggle Switch (Navy Day certificate is always A4 landscape) */}
+                <div className={`${data.event?.toLowerCase().includes("navy") ? "hidden" : "inline-flex"} rounded-xl bg-white/5 p-1 border border-white/15 backdrop-blur-sm shadow-sm`}>
                   <button
                     type="button"
                     onClick={() => setViewMode("landscape")}
@@ -1273,7 +1273,7 @@ export default function CertificateVerifyPage() {
           {data && (
             <div className="w-full">
               {/* Landscape View Hint on Mobile */}
-              {viewMode === "landscape" && (
+              {viewMode === "landscape" && !data.event?.toLowerCase().includes("navy") && (
                 <div className="sm:hidden mb-2 text-center">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/20 text-[0.65rem] font-bold text-[#c9a227]">
                     🔄 Tip: Pinch to zoom or switch to &quot;Mobile Fit&quot; for vertical view
