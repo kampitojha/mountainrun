@@ -89,13 +89,20 @@ export function generateStaticParams() {
 
 export const dynamicParams = true;
 
+// Served from the CDN and refreshed in the background every minute, instead of
+// rendering on the server for every visitor.
+export const revalidate = 60;
+
 export default async function EventDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const event = await fetchEventBySlug(slug);
   if (!event) notFound();
 
   const isPast = event.status === "past";
-  const primaryImage = event.medalImageUrl || event.bannerImageUrl || `${SITE_URL}/og-image.png`;
+  const primaryImage = new URL(
+    event.medalImageUrl || event.bannerImageUrl || "/og-image.png",
+    SITE_URL,
+  ).toString();
 
   const breadcrumbSchema = {
     "@context": "https://schema.org",

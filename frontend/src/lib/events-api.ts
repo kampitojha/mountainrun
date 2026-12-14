@@ -1,6 +1,7 @@
 import { getApiUrl } from "./api";
 import type { PublicEvent } from "../app/data/events";
 import { allPublicEvents, getEventBySlug } from "../app/data/events";
+import { publicEventImageUrl } from "./event-media";
 
 export type ApiEvent = {
   id: string;
@@ -106,8 +107,12 @@ export function mapApiEventToPublic(
         ? "Completed · Tap to view recap and rewards."
         : "Open for registration · Choose distance and join."),
     banner: staticMatch?.banner ?? (isPast ? "Past race" : "Open event"),
-    bannerImageUrl: event.bannerImageUrl ?? staticMatch?.bannerImageUrl ?? undefined,
-    medalImageUrl: event.medalImageUrl ?? undefined,
+    // Inline (base64) uploads become /event-media links so pages stay small.
+    bannerImageUrl:
+      publicEventImageUrl(event.bannerImageUrl, event.slug, "banner") ??
+      staticMatch?.bannerImageUrl ??
+      undefined,
+    medalImageUrl: publicEventImageUrl(event.medalImageUrl, event.slug, "medal"),
     reward: staticMatch?.reward ?? (isPast ? "Medal + certificate" : "Register now"),
     couponCode: event.couponCode ?? undefined,
     showCouponOnCard: event.showCouponOnCard ?? undefined,
@@ -134,8 +139,10 @@ export function mapApiEventToPublic(
 /** Server or client: fetch one event by slug, fallback to static catalog. */
 export async function fetchEventBySlug(slug: string): Promise<PublicEvent | null> {
   try {
+    // Cached for a minute: the event page is served from the CDN and rebuilt in
+    // the background, instead of running the server on every visit.
     const response = await fetch(getApiUrl(`/api/events/${encodeURIComponent(slug)}`), {
-      cache: "no-store",
+      next: { revalidate: 60 },
     });
     if (response.ok) {
       const json = (await response.json()) as { data: ApiEvent };
