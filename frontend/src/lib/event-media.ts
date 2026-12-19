@@ -9,6 +9,8 @@
  * version changes whenever the image changes, so a new upload shows right away.
  */
 
+import { fixLegacyImage } from "./legacy-images";
+
 export type EventMediaKind = "banner" | "medal";
 
 export function isInlineImage(url: string | null | undefined): url is string {
@@ -38,7 +40,7 @@ export function publicEventImageUrl(
   kind: EventMediaKind,
 ): string | undefined {
   if (!url) return undefined;
-  if (!isInlineImage(url)) return url;
+  if (!isInlineImage(url)) return fixLegacyImage(url);
   return `/event-media/${encodeURIComponent(slug)}/${kind}/${inlineImageVersion(url)}`;
 }
 

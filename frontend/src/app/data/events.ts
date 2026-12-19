@@ -51,9 +51,9 @@ export const allPublicEvents: PublicEvent[] = [
     highlight: "Different Paths • Same Nation • Stronger Together · Limited Edition 3D Bronze Finisher Medal!",
     banner: "Open event",
     bannerImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1791290995/mountainrun/banners/national_unity_day_2026_cinematic_poster.jpg",
+      "/images/legacy/unity-day-banner.jpg",
     medalImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1791198647/mountainrun/medals/national_unity_day_2026_front_back_medal.jpg",
+      "/images/legacy/unity-day-medal.jpg",
     reward: "Heavyweight 3D Finisher Medal & E-Certificate",
     status: "upcoming",
     compareAtPrice: "Rs. 500",
@@ -85,9 +85,9 @@ export const allPublicEvents: PublicEvent[] = [
     highlight: "Full Effort • Full Victory · Limited Edition 3D Bronze Finisher Medal!",
     banner: "Completed",
     bannerImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1789689193/mountainrun/banners/gandhi_jayanti_victory_run_2026_cinematic_poster.jpg",
+      "/images/legacy/gandhi-jayanti-banner.jpg",
     medalImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1789686778/mountainrun/medals/gandhi_jayanti_2026_front_back_medal.jpg",
+      "/images/legacy/gandhi-jayanti-medal.jpg",
     reward: "Heavyweight 3D Finisher Medal & E-Certificate",
     status: "past",
     compareAtPrice: "Rs. 500",
@@ -109,9 +109,9 @@ export const allPublicEvents: PublicEvent[] = [
     highlight: "Completed · Over 350+ verified runners nationwide.",
     banner: "Completed",
     bannerImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1788419315/mountainrun/banners/z3irhiy27sznnx99tksm.jpg",
+      "/images/legacy/rise-and-run-banner.jpg",
     medalImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1788418227/mountainrun/medals/xhuqaapggiy90hlydcg2.jpg",
+      "/images/legacy/rise-and-run-medal.jpg",
     reward: "Physical Finisher Medal & E-Certificate",
     status: "past",
     activityTypes: ["running", "cycling", "walking"],
@@ -132,9 +132,9 @@ export const allPublicEvents: PublicEvent[] = [
     highlight: "Completed · Over 2,300+ verified runners nationwide.",
     banner: "Completed",
     bannerImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1787133746/mountainrun/admin/qqrxyzirjkj6yshgkwgg.png",
+      "/images/legacy/sports-day-banner.jpg",
     medalImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1788010016/mountainrun/newsletter/tumjbluryk13dbxl4adt.jpg",
+      "/images/sports-day-medal-real.jpg",
     reward: "Heavyweight 3D medal + e-certificate",
     status: "past",
     activityTypes: ["running", "cycling", "walking"],
@@ -155,7 +155,7 @@ export const allPublicEvents: PublicEvent[] = [
     highlight: "Completed · Over 400+ verified runners nationwide.",
     banner: "Flagship run",
     bannerImageUrl:
-      "https://res.cloudinary.com/yppcqzt6/image/upload/v1785155314/mountainrun/admin/uvujs4wpdunrnmz9rfqt.jpg",
+      "/images/legacy/independence-day-banner.jpg",
     reward: "Premium medal + T-shirt + certificate",
     status: "past",
     activityTypes: ["running", "cycling", "walking"],

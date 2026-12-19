@@ -7,7 +7,7 @@ import { PageShell } from "../components/app-shell";
 import { getApiUrl, readApiError } from "../../lib/api";
 
 const TSHIRT_IMAGE_URL =
-  "https://res.cloudinary.com/yppcqzt6/image/upload/v1788010023/mountainrun/newsletter/ng4hz1fuxpkipsauk2rc.png";
+  "/images/mountain-run-tshirt-real.png";
 
 type WinnerData = {
   registrationId: string;

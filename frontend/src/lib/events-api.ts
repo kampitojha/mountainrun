@@ -2,6 +2,7 @@ import { getApiUrl } from "./api";
 import type { PublicEvent } from "../app/data/events";
 import { allPublicEvents, getEventBySlug } from "../app/data/events";
 import { publicEventImageUrl } from "./event-media";
+import { fixLegacyImage } from "./legacy-images";
 
 export type ApiEvent = {
   id: string;
@@ -110,7 +111,7 @@ export function mapApiEventToPublic(
     // Inline (base64) uploads become /event-media links so pages stay small.
     bannerImageUrl:
       publicEventImageUrl(event.bannerImageUrl, event.slug, "banner") ??
-      staticMatch?.bannerImageUrl ??
+      fixLegacyImage(staticMatch?.bannerImageUrl) ??
       undefined,
     medalImageUrl: publicEventImageUrl(event.medalImageUrl, event.slug, "medal"),
     reward: staticMatch?.reward ?? (isPast ? "Medal + certificate" : "Register now"),
@@ -249,7 +250,7 @@ export async function fetchHomeContent(): Promise<{
         data: { moments: HomeMoment[]; testimonials: HomeTestimonial[] };
       };
       return {
-        moments: json.data?.moments ?? [],
+        moments: (json.data?.moments ?? []).map((m) => ({ ...m, image: fixLegacyImage(m.image) })),
         testimonials: json.data?.testimonials ?? [],
       };
     }
@@ -267,7 +268,9 @@ export async function fetchGalleryContent(category?: string) {
     });
     if (response.ok) {
       const json = await response.json();
-      return (json.data ?? []) as Array<{
+      const rows = (json.data ?? []) as Array<{ image: string }>;
+      for (const row of rows) row.image = fixLegacyImage(row.image);
+      return rows as Array<{
         id: string;
         title: string;
         event: string;
