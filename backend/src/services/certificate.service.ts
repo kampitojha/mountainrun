@@ -406,7 +406,7 @@ export function buildGandhiJayantiCertificateEmailHtml(data: CertificateRenderDa
   const INDIAN_GREEN = "#138808";
 
   // Official high-res master certificate image hosted on Cloudinary
-  const certificateImgUrl = "https://res.cloudinary.com/yppcqzt6/image/upload/v1790861807/mountainrun/certificates/gandhi_cert_kampit_ojha_1790861788.png";
+  const certificateImgUrl = "https://mountainrun.in/images/certificates/gandhi-kampit-cert.png";
 
   return `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
@@ -669,7 +669,7 @@ export function buildUnityDayCertificateEmailHtml(data: CertificateRenderData) {
   const CREAM = "#fcfbf7";
 
   // High-res pristine master certificate image hosted on Cloudinary CDN
-  const certificateImgUrl = "https://res.cloudinary.com/yppcqzt6/image/upload/v1793500830/mountainrun/certificates/unity_cert_master_template_1793500811.png";
+  const certificateImgUrl = "https://mountainrun.in/images/certificates/unity-master-template.png";
 
   return `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
